@@ -1,0 +1,208 @@
+// Seconds on screen, seconds since green, playback rate, camera car, lens.
+// Each reel runs forward so cuts can reuse the previous interpolation buffers.
+const TRAILER_REELS = [
+  { planet:0, start:0, shots:[
+    [0,-2.8,1,2,'wide'], [1.8,-1,1,0,'wheel'], [3,.2,1,3,'front'],
+    [4,1.2,.65,0,'chase'], [6,2.85,.44,2,'trap'], [8,3.75,1,5,'side'],
+    [10,5.75,.55,0,'chase'], [12,7,1.22,5,'rush'], [14,11,1,2,'wide'],
+    [16,15.85,.65,0,'front']
+  ]},
+  { planet:4, start:19, title:'FULL THROTTLE', shots:[
+    [20.6,3,1.25,2,'wide'], [22.8,5.85,.46,0,'jump'], [25.8,7.3,1,4,'front'],
+    [27.8,9.3,.65,5,'chase'], [30,10.8,.72,1,'mine'], [32,12.6,1.35,2,'rush'],
+    [34,15.4,1,4,'side'], [35.5,17.9,.68,0,'chase']
+  ]},
+  { planet:5, start:37, title:'WEAPONS HOT', shots:[
+    [38.6,1.03,.54,4,'rocket'], [40,3.3,.74,2,'mine'], [41.5,6.15,.85,4,'wide'],
+    [43,13.7,.65,2,'chase'], [44.5,17.45,.75,0,'side'], [46.5,19.65,.72,3,'front'],
+    [47.5,24.6,.8,5,'chase'], [48.5,29.7,.52,2,'jump'], [50.5,32,1,3,'wide'],
+    [52,34.2,.8,1,'front'], [53,36.3,.7,3,'side'], [54,44.9,1,2,'rush'],
+    [55,45.95,.58,2,'finish']
+  ]}
+];
+
+function trailerRace(p) {
+  const track=trackMake(901+p,p,p&1), types=CAR_TYPES.map((_,i)=>i).filter(i=>carOn(i,p));
+  const desc=Array.from({length:6},(_,i)=>({type:types[(i+p)%types.length],driver:i?i+3:0}));
+  const r=raceMake({track,cars:6,laps:1,seed:77+p,level:2,desc,bots:[0,1,1,1,1,1],grid:[5,0,1,2,3,4],money:true});
+  r.paint=Uint8Array.of(0,1,2,3,4,5);
+  const prev=r.cars.slice(), keys=[0,0], B=new Uint8Array(6), T=new Int8Array(6);
+  function step(){
+    prev.set(r.cars);
+    for(let i=0;i<6;i++){ botKeys(r,i,keys); B[i]=keys[0]; T[i]=keys[1]; }
+    raceStep(r,B,T);
+  }
+  return {r,prev,step,desc};
+}
+
+// Generate compact footage in memory. Never touch the campaign recorder or save.
+async function trailerFilm(reel) {
+  const {r,prev,step,desc}=trailerRace(reel.planet);
+  const end=RACE_COUNT+Math.ceil((reel.shots.at(-1)[1]+3)*SIM_HZ);
+  const count=1+Math.ceil(end/REPLAY_EVERY), ticks=new Int32Array(count);
+  const width=r.n*replayWidth(REPLAY_CAR), cars=new Float32Array(count*width);
+  const items=new Uint8Array(count*r.items.length), brakes=new Uint8Array(count*r.n);
+  const mines=[], shots=[], events=[];
+  for(let i=0;i<count;i++){
+    while(r.tick<i*REPLAY_EVERY){
+      step();
+      raceEvents(r,prev,-1,(e,slot,value)=>events.push([r.tick,e,slot,value]));
+    }
+    ticks[i]=r.tick;
+    for(let j=0,to=i*width;j<r.n;j++) to=replayPack(REPLAY_CAR,r.cars,j*CAR_N,cars,to);
+    items.set(r.items,i*r.items.length);
+    mines.push(replayLive(REPLAY_MINE,r.mines,MINE_N,M_T));
+    shots.push(replayLive(REPLAY_SHOT,r.shots,SHOT_N,S_T));
+    if(i%100===99) await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  const best={start:0,fin:end,end,ticks,cars,items,brakes,mines,shots,events};
+  return replayPlayer(replayClip({race:r,setup:{desc,paint:r.paint},best},reel.planet,reel.planet&1,0),true);
+}
+
+function trailerCamera(r,slot,view,u,dt,cut,state){
+  const C=r.cars, o=slot*CAR_N, x=C[o],y=C[o+1],z=C[o+2];
+  const yaw=atan2(C[o+C_VY],C[o+C_VX]), tr=r.track;
+  const dir=hypot(C[o+C_VX],C[o+C_VY])<3 ? atan2(tr.dy[0],tr.dx[0]) : yaw;
+  const turn=dir-state.yaw;
+  if(cut||!C[o+C_DEAD]) state.yaw+=atan2(sin(turn),cos(turn))*(cut?1:1-exp(-dt*8));
+  const c=cos(state.yaw),s=sin(state.yaw);
+  let forward,side,h,lead,fov;
+  switch(view){
+    case 'trap': {
+      // Hold the first mine in frame as the pack catches up.
+      if(cut){
+        const [tx,ty,tz]=r.mines;
+        state.trap={ex:tx+4*c-5*s,ey:ty+4*s+5*c,ez:tz+1.6,tx,ty,tz:tz+.6,fov:.94};
+      }
+      if(r.mines[M_T]) return state.trap;
+      forward=-12;side=2;h=3;lead=-3;fov=.88;break;
+    }
+    case 'rocket': {
+      const [tx,ty,tz]=r.shots;
+      if(r.shots[S_T]) return {ex:tx-4*c+2*s,ey:ty-4*s-2*c,ez:tz+1.3,tx,ty,tz,fov:.95};
+      forward=-8;side=1;h=3;lead=4;fov=.95;break;
+    }
+    case 'wide': forward=-27+14*u;side=21-12*u;h=25-16*u;lead=6;fov=.93;break;
+    case 'front': forward=13-5*u;side=5-7*u;h=3.4-1.6*u;lead=-1;fov=.76;break;
+    case 'side': forward=5-11*u;side=-10;h=2+2*u;lead=0;fov=.76;break;
+    case 'jump':
+      // Outside the barrier the ray below the lens misses the deck.
+      // Rise before touchdown so the near edge stays below the car.
+      forward=-6+10*u;side=13;h=4-2.5*sin(PI*u);lead=1;fov=.75;break;
+    case 'wheel': forward=-4.5;side=-3+u;h=.32;lead=.7;fov=.92;break;
+    case 'mine': forward=-12;side=2;h=2.8;lead=-3;fov=.88;break;
+    case 'rush': forward=-6;side=1.6-3*u;h=1.35;lead=3;fov=1.03+.23*u;break;
+    case 'finish': {
+      const dx=tr.dx[0],dy=tr.dy[0];
+      return {ex:tr.px[0]+12*dx-7*dy,ey:tr.py[0]+12*dy+7*dx,ez:tr.pz[0]+3,
+        tx:tr.px[0],ty:tr.py[0],tz:tr.pz[0]+1,fov:.85};
+    }
+    default: forward=-9;side=-2+3*u;h=4;lead=4;fov=.95;
+  }
+  if(C[o+C_DEAD]){h+=u*4;fov+=.2*u;}
+  const ex=x+c*forward-s*side,ey=y+s*forward+c*side;
+  let ez=z+h;
+  if(trackRay(tr,ex,ey,z+6,0,0,-1,14,-1)) ez=max(ez,z+6-TR_HIT[0]+(abs(side)>7?2:.85));
+  return {ex,ey,ez,tx:x+c*lead,ty:y+s*lead,tz:z+.48,fov};
+}
+
+let trailerFrame=null;
+async function trailerOpen(){
+  const stage=$('cg'), sky=skyRound, controls=new AbortController();
+  campScr=stage.dataset.screen='trailer';
+  $('cb').style.opacity=0;
+  stage.innerHTML=`<div style="position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:radial-gradient(ellipse at 75% 100%,#56170e,#100e15 58%,#040408);box-shadow:0 0 0 100vmax #040408">
+    <div style="color:#ffb72b;letter-spacing:9px;font:700 22px Rubik"></div>
+    <div style="font:700 160px/1 Teko;letter-spacing:-3px;color:#fff4db;text-shadow:0 6px #cc3418,0 13px #510f0e"></div>
+    <div style="margin-top:32px;height:60px">${cBtn('play','Play trailer','a',true,'min-width:240px')}</div></div>
+    ${cBtn('back','Menu','',false,'position:absolute;bottom:24px;right:36px;transition:opacity .25s')}`;
+  const card=stage.firstElementChild, [caption,title]=card.children, [play,back]=stage.querySelectorAll('button');
+  let active=true, running=false, time=0, reel=-1, last=null, event=0, reveal=0;
+  const films=[], camera={yaw:0};
+  function close(){
+    if(!active)return;
+    active=running=false; trailerFrame=null; controls.abort();
+    musicStop(); audioCarStop(); skyRound=sky; sceneTrack(track); camSnap=true;
+    campShow('main');
+  }
+  function slate(text,sub,u){
+    card.style.display='grid';
+    title.textContent=text;caption.textContent=sub;
+    title.style.transform='skewX(-11deg) scale('+(.96+.09*u+.23*(1-min(1,u*7))**3)+')';
+    title.style.fontSize=text.length>10?'132px':'176px';
+  }
+  function render(dt){
+    if(!running)return;
+    time+=dt;
+    back.style.opacity=time<reveal?'1':'0';
+    back.style.pointerEvents=time<reveal?'auto':'none';
+    if(time>=60){ close();return; }
+    if(time>=56){
+      if(last){ audioCarStop(); audioBoom(1.3); last=null; }
+      slate('RIFFSHIFT','INTERPLANETARY COMBAT RACING',(time-56)/4);
+      return;
+    }
+    const index=TRAILER_REELS.findLastIndex(r=>r.start<=time);
+    const {shots,start,title:text}=TRAILER_REELS[index], film=films[index], r=film.race;
+    if(index!==reel){
+      reel=index; last=null; event=0; audioCarStop();
+      if(index){ audioBoom(.9); skyRound=film.clip.division; sceneTrack(r.track); }
+    }
+    if(time<shots[0][0]){
+      slate(text,'RIFFSHIFT   /   0'+(index+1),(time-start)/1.6);
+      return;
+    }
+    card.style.display='none';
+    const j=shots.findLastIndex(s=>s[0]<=time), shot=shots[j];
+    const [begin,offset,rate,slot,view]=shot, cut=last!==shot;
+    const until=shots[j+1]?.[0]??TRAILER_REELS[index+1]?.start??56;
+    const tick=RACE_COUNT+(offset+(time-begin)*rate)*SIM_HZ;
+    film.sample(tick,dt*rate,cut);
+    const eye=trailerCamera(r,slot,view,(time-begin)/(until-begin),dt,cut,camera);
+    last=shot;
+    simTime+=dt*rate;
+    sceneDraw(eye,r,r.cars,tick<RACE_COUNT?floor(tick*6/RACE_COUNT):tick<RACE_COUNT+60?6:0,simTime);
+    const events=film.clip.events;
+    while(event<events.length && events[event][0]<=tick){
+      const [when,e,i,v]=events[event++];
+      if(when<tick-max(2,dt*rate*SIM_HZ))continue;
+      if(EV_BOOMS[e])audioBoom(EV_BOOMS[e]);
+      else if(i===slot && e===EV_KNOCK)audioKnock(v);
+      else if((i===slot||e===EV_GO||e===EV_COUNT)&&EV_TONES[e])audioTone(...EV_TONES[e]);
+    }
+    const o=slot*CAR_N,C=r.cars;
+    audioFrame(C[o+C_RPM]/r.desc[slot].maxRPM,1,hypot(C[o+C_VX],C[o+C_VY]),C[o+C_SLIP],C[o+C_FLAGS]&1,!C[o+C_DEAD],film.clip.types[slot]);
+  }
+  function start(){
+    if(!active||running||play.disabled)return;
+    audioStart();running=true;play.hidden=true;reveal=0;
+    back.style.transition='none';back.style.opacity=0;
+    requestAnimationFrame(()=>back.style.transition='opacity .25s');
+    musicPlay(()=>running);
+  }
+  play.onclick=start;back.onclick=close;
+  stage.addEventListener('click',e=>e.stopPropagation(),{signal:controls.signal});
+  window.addEventListener('keydown',e=>{
+    if(!['Escape','Space','Enter'].includes(e.code))return;
+    e.stopImmediatePropagation();e.preventDefault();
+    if(e.code==='Escape')close();else start();
+  },{capture:true,signal:controls.signal});
+  window.addEventListener('pointermove',()=>{reveal=time+1.6;},{signal:controls.signal});
+  window.addEventListener('pointerdown',()=>{reveal=time+2.5;},{signal:controls.signal});
+  trailerFrame=dt=>{
+    try{render(dt);}catch(e){console.warn('Trailer stopped',e);close();}
+  };
+  try{
+    slate('RIFFSHIFT','PREPARING THE TRAILER',.5);
+    for(const reel of TRAILER_REELS){
+      const film=await trailerFilm(reel);
+      if(!active)return;
+      films.push(film);
+      for(const d of film.race.desc) kitOf(d.type);
+    }
+    skyRound=0;sceneTrack(films[0].race.track);
+    slate('RIFFSHIFT','INTERPLANETARY COMBAT RACING',.5);
+    play.disabled=false;
+    if(!optSound||!optVol.all||AC?.state==='running')start();
+  }catch(e){console.warn('Trailer unavailable',e);close();}
+}

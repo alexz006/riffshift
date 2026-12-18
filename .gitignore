@@ -1,0 +1,16 @@
+node_modules/
+__pycache__/
+
+# built by source/build.mjs
+/index.html
+/dev.html
+/voice.js
+/sky/
+/server/sim.mjs
+/faces.webp
+/rubik.woff2
+/teko.woff2
+
+# music
+/mp3/*
+!/mp3/README.md

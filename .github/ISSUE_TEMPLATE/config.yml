@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/alexz006/riffshift/discussions
+    about: Ask a question or tell your idea in Discussions.

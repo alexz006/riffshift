@@ -1,0 +1,14 @@
+{
+  "name": "riffshift-server",
+  "private": true,
+  "description": "Race server: rooms and the authoritative simulation over WebSocket",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "stand": "node stand.mjs"
+  },
+  "dependencies": {
+    "node-datachannel": "^0.33.7",
+    "ws": "^8.23.2"
+  }
+}
