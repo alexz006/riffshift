@@ -4,7 +4,7 @@ const NAV_BACK = ['skip', 'credits:back', 'resume', 'optback', 'after', 'scr:mai
 const NAV_KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 function navScope() { return body.classList.contains('f') ? $('f') : body.classList.contains('k') ? $('cg') : null; }
 const navItems = (scope) => [...scope.querySelectorAll('button, [data-a], a[href], input, #tp canvas')].filter((e) => !e.disabled && e.dataset.a !== '' && e.getBoundingClientRect().width > 0);
-const navId = (e) => e.dataset.a || e.id || e.dataset.v || e.dataset.bot || e.href || 'map' + [...e.parentNode.children].indexOf(e);
+const navId = (e) => e.dataset.a || e.id || e.dataset.v || e.dataset.bot || e.dataset.track || e.href || 'map' + [...e.parentNode.children].indexOf(e);
 const navMid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
 // Nearest box in a direction: distance along it plus three times the sideways step.
 function navPick(from, boxes, dir) {

@@ -15,7 +15,7 @@ const api = runInNewContext(src, { ...S, performance: { now: () => T }, console,
 api.netOpen(`ws://127.0.0.1:${port}/`, 'Watch', {
   hi: () => { if (!c.room) api.netSay({ t: 'create' }); }, err: (e) => { throw new Error('server refused: ' + e); }, close: (why) => { c.closed = why || 'closed'; },
   room: (m) => { c.room = m; if (m.phase === 'lobby' && !c.ready) { c.ready = true; api.netSay({ t: 'ready', on: true }); } },
-  load: (m) => S.trackMake(m.seed, m.planet), event: () => {}, end: () => {},
+  load: (m) => S.trackMake(m.seed, m.planet, 1, m), event: () => {}, end: () => {},
   start: (m, track) => { c.starts++; c.me = m.slot; c.race = S.raceMake({ track, cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(S.netDesc), bots: m.bots, grid: m.grid, money: false }); c.prev = new Float64Array(c.race.cars.length); return c.race; }
 });
 // ms of game time: the server pumps, timers fire, the client draws a frame every 1/60 s

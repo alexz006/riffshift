@@ -38,25 +38,25 @@ const PLANETS = [
   { name: 'Infernox', key: 'umbra', salt: 4, road: 6, skies: ['umbra', 'umbra2'], col: ['#ff682e', '#451313'], lava: true, oil: [1, .105, .004], heap: [0.6, 0.55, 0.8],
     sun: [8.2, 5.3, 3.8], hor: [.72,.24,.14], zen: [.12,.095,.15], soil: [.86,.13,.04] },
 ];
-// jump height h tiles in, its span in tiles, its lip tile
+// Base jumps only. The raised table is fitted to the road after crossing alignment.
 const humpZ = (h) => h < 0 || h > HUMP_UP + HUMP_DOWN ? 0 : h <= HUMP_UP ? HUMP_H * (h / HUMP_UP) ** 2 : HUMP_H * (1 - (h - HUMP_UP) / HUMP_DOWN);
 const jumpZ = (k, h, g = GAP_HOLE) => k === 0 ? humpZ(h) : k === 1 ? humpZ(h) + humpZ(h - HUMP_TWO)
   : k === 2 ? (h < 0 || h > DROP_UP ? 0 : DROP_H * sstep(0, DROP_UP, h))
   : k === 4 ? (h < 0 || h > BRK_UP ? 0 : BRK_H * sstep(0, BRK_RISE, h))
   : h < 0 || h > GAP_UP + g + GAP_DOWN ? 0 : h <= GAP_UP ? GAP_H * (h / GAP_UP) ** 2 : h < GAP_UP + g ? mix(GAP_H, GAP_LAND, (h - GAP_UP) / g) : GAP_LAND * (1 - (h - GAP_UP - g) / GAP_DOWN);
-const JUMP_SPAN = [HUMP_UP + HUMP_DOWN, HUMP_TWO + HUMP_UP + HUMP_DOWN, DROP_UP + 1, GAP_UP + GAP_HOLE + GAP_DOWN, BRK_UP + 1];
+const JUMP_SPAN = [HUMP_UP + HUMP_DOWN, HUMP_TWO + HUMP_UP + HUMP_DOWN, DROP_UP + 1, GAP_UP + GAP_HOLE + GAP_DOWN, BRK_UP + 1, 26];
 const jumpSpan = (tr, kind) => JUMP_SPAN[kind] + (kind === 3 ? tr.hole - GAP_HOLE : 0);
-const JUMP_LIP = [HUMP_UP, HUMP_UP, DROP_UP, GAP_UP, BRK_UP];
+const JUMP_LIP = [HUMP_UP, HUMP_UP, DROP_UP, GAP_UP, BRK_UP, 6];
 
 // Circuit rules per place (rows 1-5 rrr3d worlds, 6 own): fig, wind, rmin/rvar, len m, hill, jumps, hole, items.
 // Full rules for Division A, single and network races. Division B omits the planet's intro.
 const STAGES = [
   { note: 'Gentle hills, jumps and sand drifts', noteB: 'Gentle hills and wide roads', intro: 'slow', fig: [0], more: 0, wind: 0.6, rmin: 26, rvar: 55, len: [1200, 2200], hill: 1, jumps: [0], hole: 2, narrow: 0, wmin: 8, isl: 0, cross: 0, oil: 0, slow: 3, mines: 0, bonus: 3, pads: 0, back: 0 },
   { note: 'Toxic green spills and boost arrows', noteB: 'Toxic green spills and narrow stretches', intro: 'pads', fig: [1, 0], more: 0, wind: 0.4, rmin: 24, rvar: 30, len: [1400, 2700], hill: 1.4, jumps: [0, 2], hole: 2, narrow: 2, wmin: 6.2, isl: 0, cross: 0, oil: 0, slow: 3, mines: 0, bonus: 4, pads: 1, back: 0 },
-  { note: 'Slippery puddles, jumps and minefields', noteB: 'Swamp roads, slippery puddles and jumps', intro: 'mines', fig: [2, 1, 5], more: 0, wind: 0.5, rmin: 23, rvar: 40, len: [1400, 2600], hill: 1.6, jumps: [3, 4, 1], hole: 4, narrow: 2, wmin: 6, isl: 1, cross: 1, oil: 4, slow: 0, mines: 2, bonus: 4, pads: 1, back: 0 },
+  { note: 'Slippery puddles, jumps and minefields', noteB: 'Swamp roads, slippery puddles and jumps', intro: 'mines', fig: [2, 1, 5], more: 0, wind: 0.5, rmin: 23, rvar: 40, len: [1400, 2600], hill: 1.6, jumps: [3, 4, 1], hole: 4, narrow: 2, wmin: 6, isl: 0, cross: 1, oil: 4, slow: 0, mines: 2, bonus: 4, pads: 1, back: 0 },
   { note: 'Desert forks, canyon jumps and reverse arrows', noteB: 'Desert forks and jumps over deep canyons', intro: 'back', fig: [3, 2, 5], more: 1, wind: 0.5, rmin: 22, rvar: 34, len: [1400, 2600], hill: 1.8, jumps: [3, 0, 2], hole: 6, narrow: 3, wmin: 5.8, isl: 1, cross: 2, oil: 5, slow: 0, mines: 4, bonus: 5, pads: 2, back: 1 },
-  { note: 'Icy hills, snowdrifts and long jumps', noteB: 'Icy hills and long jumps', intro: 'slow', fig: [4, 3, 5], more: 1, wind: 0.45, rmin: 20, rvar: 26, len: [1700, 2900], hill: 2.1, jumps: [3, 4, 2, 0], hole: 7, narrow: 4, wmin: 5.4, isl: 2, cross: 3, oil: 7, slow: 3, mines: 6, bonus: 6, pads: 3, back: 1 },
-  { note: 'Lava pools, double gaps and reverse arrows on inside bends', noteB: 'Lava pools, a single gap and reverse arrows on inside bends', intro: 'gapPair', fig: [4, 3, 5], more: 2, wind: 0.45, rmin: 19, rvar: 24, len: [1800, 3000], hill: 2.2, jumps: [3], gapPair: 30, hole: 8, gapRun: 32, narrow: 4, wmin: 5.2, isl: 2, cross: 3, oil: 8, slow: 0, mines: 7, bonus: 6, pads: 3, back: 5, insidePads: true },
+  { note: 'Icy hills, snowdrifts and long jumps', noteB: 'Icy hills and long jumps', intro: 'slow', fig: [4, 3, 5], more: 1, wind: 0.45, rmin: 20, rvar: 26, len: [1700, 2900], hill: 2.1, jumps: [3, 4, 2, 0], hole: 7, narrow: 4, wmin: 5.4, isl: 0, cross: 3, oil: 7, slow: 3, mines: 6, bonus: 6, pads: 3, back: 1 },
+  { note: 'Crossings, double gaps and reverse arrows on bends', noteB: 'Crossings, jumps and reverse arrows on bends', intro: 'gapPair', fig: [3, 4, 2], more: 2, wind: 0.45, rmin: 19, rvar: 24, len: [2100, 3300], hill: 2.2, jumps: [3], gapPair: 30, hole: 8, gapRun: 32, narrow: 4, wmin: 5.2, isl: 0, cross: 3, oil: 8, slow: 0, mines: 7, bonus: 6, pads: 3, back: 5, insidePads: true },
 ];
 // figure params (rrr3d worlds, dumbbell own): block size, squares cut, crossings, grid unevenness, shear
 const FIGS = [{ gsize: [2, 3], gcut: [1, 4], gx: [0, 0], gvar: 0.4, shear: 0 }, { gsize: [1, 1], gcut: [0, 0], gx: [0, 0], gvar: 0.15, shear: 0 }, { gsize: [2, 3], gcut: [1, 4], gx: [1, 2], gvar: 0.25, shear: 0.38 },
@@ -67,8 +67,10 @@ function stageOf(pl, division = 1) {
 }
 const INTRO_ITEM = { slow: IT_SLOW, pads: IT_PAD, mines: IT_MINE, back: IT_BACK };
 // generator params for a place: planet record, stage row, one figure
-function planetAt(pl, seed = 0, division = 1) {
-  const S = stageOf(pl, division), type = S.fig[(Math.imul(seed | 0, 0x9E3779B1) >>> 16) % S.fig.length];
+function planetAt(pl, seed = 0, division = 1, trailer = false) {
+  const S = stageOf(pl, division);
+  const figures = trailer && pl === 5 ? [4, 3, 5] : S.fig;
+  const type = figures[(Math.imul(seed | 0, 0x9E3779B1) >>> 16) % figures.length];
   return Object.assign({}, PLANETS[pl], S, FIGS[type], { type });
 }
 
@@ -91,7 +93,12 @@ function trackGrid(P, R2) {
     return pn === pinch;
   };
   const T = P.type; let want = 0, parts = 1;
-  if (T === 1) {
+  if (P.compact) {
+    // Two loops meeting at one corner, with a long side for the double gap.
+    const a = ri(4, 6), b = ri(1, 2);
+    fill(2, 3, a, b);
+    fill(2 + a, 3 + b, ri(1, 2), ri(1, 2));
+  } else if (T === 1) {
     const alt = R2() < 0.5, m = alt ? ri(3, 5 + P.more) : 2 * ri(2, 3) - 1, x0 = (N - m) >> 1, y0 = 6;
     for (let c = 0; c < m; c++) { cell[y0 * N + x0 + c] = 1; if (alt || !(c & 1)) { const h = ri(1, 3), up = alt && c & 1 ? -1 : 1; for (let e = 1; e <= h; e++) cell[(y0 + up * e) * N + x0 + c] = 1; } }
     if (!ok(1, 0)) return null;
@@ -161,20 +168,89 @@ function trackGrid(P, R2) {
   return { vx, vy, nx: got };
 }
 
-function trackMake(seed, planet = 0, division = 1) {
+const TRACK_DEFAULT = { len: -2, wid: 2 };
+function trackMake(seed, planet = 0, division = 1, profile = {}) {
   const pl = clamp(planet | 0, 0, PLANETS.length - 1); let tr = null, s = seed | 0;
-  for (let k = 0; k < 3000 && !tr; k++) tr = trackTry((s + Math.imul(k, 7919)) | 0, pl, division);
+  // Saved and network slots -2..3 represent 0..50% above the 80% default.
+  // An omitted slot still selects the original circuit (e.g. the trailer).
+  const slot = clamp(profile.len | 0, -2, 3);
+  const len = profile.len == null ? 0 : (slot - TRACK_DEFAULT.len) * 8 - 20;
+  const wid = clamp(profile.wid | 0, -2, 2);
+  // Measure the actual default lap for this seed, including outline retries.
+  const base = len || wid ? trackMake(seed, pl, division) : null;
+  const shape = base ? {
+    target: base.len * (1 + len / 100), delta: base.len * (len / 10) / 10, width: wid,
+    crossings: base.cross, pair: base.jumps.some(([k]) => k === 1)
+  } : profile;
+  const featured = TERRAIN[pl] && !profile.trailer;
+  // Choose the event once per race, independently of outline retries.
+  const alt = !!(featured && (s & (pl === 1 ? 1 : pl === 2 ? 2 : pl === 5 ? 8 : 0)));
+  const incomplete = 4096; // greater than all optional losses combined
+  let valid = 0, selected = alt, best = Infinity, stop = 3000;
+  const tune = base && featured && (len !== 0 || wid > 0);
+  for (let k = base ? -1 : 0; k < stop; k++) {
+    const candidate = k < 0 ? base.outline : (s + Math.imul(k, 7919)) | 0;
+    // Only the slanted block can carry the third stage over itself.
+    if (featured && pl === 2 && !alt && k < 1000 && planetAt(pl, candidate, division).type !== 2) continue;
+    // Once we have a fallback, favour shapes that can restore crossings.
+    if (tune && best < incomplete && base.cross.length && pl < 5 &&
+        !planetAt(pl, candidate, division).gx[1]) continue;
+    // On constrained laps trade the optional drop for the table, or
+    // use twin crests where the long table cannot follow both gaps.
+    const variant = len < 0 && valid >= 6 && pl === 1 ? true :
+      base && valid >= 6 && pl === 5 ? false : alt;
+    // Stretch the original outline before resizing the procedural grid.
+    const layout = k < 0 && !len ? { width: shape.width } :
+      k < 0 && len > 0 ? { ...shape, delta: 0 } : shape;
+    const compact = k % 3 !== 0 && ((pl === 5 && (len === -20 && k >= 8 || len === -12 && k >= 100)) ||
+      (pl === 1 && len === -20 && k >= 100));
+    const t = trackTry(candidate, pl, division, s, compact ? { ...layout, compact } : layout, variant);
+    if (!t) continue;
+    if (tune) {
+      // Only rank complete, safe outlines. Bound both usable laps and raw
+      // retries after a match, so sparse layouts cannot stall the menu.
+      // On a very short third stage the broken bridge can replace the overpass.
+      const useAlt = variant || (pl === 2 && k >= 1000 && !t.cross.length);
+      const ready = terrainReady(t, useAlt);
+      const loss = terrainLoss(base, t) + (ready ? 0 : incomplete);
+      if (loss < best) { best = loss; tr = t; selected = useAlt; }
+      if (!loss) break;
+      if (ready) stop = min(stop, k + (pl === 5 ? 33 : 257));
+      if (++valid >= (best >= incomplete ? 48 : 16)) break;
+      continue;
+    }
+    tr ??= t;
+    if (!featured || terrainSignature(t, variant)) { tr = t; selected = variant; break; }
+    if (++valid >= 12) break;
+  }
   if (!tr) throw new Error('no track for seed ' + seed);
+  const outline = tr.seed;
   tr.seed = seed;
   tr.islandDeck = [];
   for (let i=0;i<tr.n;i++) if (tr.isl[i] && tr.isl[(i+1)%tr.n]) tr.islandDeck[i] = islandSurface(tr,i);
   tr.hash = trackHash(tr); // before the game adds its drawing data
+  tr.outline = outline;
+  tr.alt = selected;
+  if (base) tr.tuning = profile.len == null ? { wid } : { len: slot, wid };
   return tr;
 }
 
-function trackTry(seed, pl, division) {
+function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = false) {
   // two random streams: corners and hills, then the rest
-  const P = planetAt(pl, seed, division), st = new Int32Array([P.salt ? seed ^ Math.imul(P.salt, 0x9e3779b1) : seed, (seed ^ 0x5bd1e997) + P.salt]), R = () => rngStep(st, 0), R2 = () => rngStep(st, 1);
+  const P = planetAt(pl, seed, division, profile.trailer), st = new Int32Array([P.salt ? seed ^ Math.imul(P.salt, 0x9e3779b1) : seed, (seed ^ 0x5bd1e997) + P.salt]), R = () => rngStep(st, 0), R2 = () => rngStep(st, 1);
+  // Keep the original item and island layout in the recorded trailer shots.
+  if (profile.trailer) P.isl = [0, 0, 1, 1, 2, 2][pl];
+  if (profile.trailer && pl === 5) P.len = [1800, 3000];
+  const extra = profile.width || 0, clearance = TRACK_HW + max(extra, 0);
+  // Reserve the entire respawn approach before placing obstacles on any live lap.
+  if (!profile.trailer && pl >= 2 && pl <= 4) P.gapRun = pl === 4 ? 32 : GAP_RUN;
+  if (profile.delta) P.len = P.len.map(v => v + profile.delta);
+  // Keep the grid close to the target length before checking turn radii.
+  if (profile.compact) {
+    P.wind = 0;
+    P.len = [profile.target - 120, profile.target + 120];
+    if (pl === 5) Object.assign(P, FIGS[3], { compact: true });
+  }
   const grid = trackGrid(P, R2); if (!grid) return null;
   const vx = [], vy = [], soft = [], wantX = grid.nx;
   // bend long uncrossed sides (not the longest) into a bow or an S, rockAt: bow centres
@@ -191,6 +267,7 @@ function trackTry(seed, pl, division) {
       const m = room >= 165 && R2() < 0.5 ? 2 : 1, d = room / (m + 1), ux = (gx[(k + 1) % K] - gx[k]) / L, uy = (gy[(k + 1) % K] - gy[k]) / L, A = clamp(d * 0.45, 20, 30) * (0.85 + 0.15 * R2()); let sg = R2() < 0.5 ? -1 : 1;
       for (let e = 0; e <= m + 1; e++) { const t = E + d * e, off = e === 0 || e === m + 1 ? 0 : A * sg; if (off) { rockAt.push([gx[k] + ux * t + uy * off * 0.12, gy[k] + uy * t - ux * off * 0.12]); sg = -sg; } vx.push(gx[k] + ux * t - uy * off); vy.push(gy[k] + uy * t + ux * off); soft.push(1); }
     } }
+  let minRadius = Infinity;
   const K = vx.length, X = [], Y = [], SUB = 0.5;
   for (let k = 0; k < K; k++) {
     const a = (k + K - 1) % K, c = (k + 1) % K;
@@ -198,6 +275,7 @@ function trackTry(seed, pl, division) {
     ax /= la; ay /= la; bx /= lb; by /= lb;
     const phi = atan2(ax * by - ay * bx, ax * bx + ay * by), tn = tan(abs(phi) / 2);
     const rc = soft[k] ? min(220, 0.46 * min(la, lb) / tn) : min(P.rmin + P.rvar * R() * R(), 0.46 * min(la, lb) / tn); if (rc < P.rmin) return null;
+    minRadius = min(minRadius, rc);
     const T = rc * tn, sg = phi < 0 ? -1 : 1, p1x = vx[k] - ax * T, p1y = vy[k] - ay * T, cx = p1x - ay * rc * sg, cy = p1y + ax * rc * sg;
     // straight to this corner's arc, then the arc
     if (X.length) { const sx = X[X.length - 1], sy = Y[Y.length - 1], l = hypot(p1x - sx, p1y - sy), m = max(1, round(l / SUB)); for (let i = 1; i <= m; i++) { X.push(mix(sx, p1x, i / m)); Y.push(mix(sy, p1y, i / m)); } }
@@ -206,21 +284,46 @@ function trackTry(seed, pl, division) {
     for (let i = 1; i <= m; i++) { const t = a0 + phi * i / m; X.push(cx + rc * cos(t)); Y.push(cy + rc * sin(t)); }
   }
   { const sx = X[X.length - 1], sy = Y[Y.length - 1], l = hypot(X[0] - sx, Y[0] - sy), m = max(1, round(l / SUB)); for (let i = 1; i < m; i++) { X.push(mix(sx, X[0], i / m)); Y.push(mix(sy, Y[0], i / m)); } }
-  const M = X.length, S = 1; let L0 = 0;
+  const M = X.length; let L0 = 0;
   for (let i = 0; i < M; i++) { const c = (i + 1) % M; L0 += hypot(X[c] - X[i], Y[c] - Y[i]); }
   if (L0 < P.len[0] || L0 > P.len[1]) return null;
+  // Scale only the outline. Lay out fresh 4 m tiles, jumps and landing zones.
+  let S = profile.target ? profile.target / L0 : 1;
+  if (S * minRadius < P.rmin) return null;
+  L0 *= S;
   // waypoints at even steps along it
   const n = round(L0 / TRACK_DS), step = L0 / n, qx = new Float64Array(n), qy = new Float64Array(n);
   { let i = 0, acc = 0; for (let j = 0; j < n; j++) {
     const want = j * step;
     for (;;) { const c = (i + 1) % M, sl = S * hypot(X[c] - X[i], Y[c] - Y[i]); if (acc + sl >= want || i >= M - 1) { const t = sl > 0 ? clamp((want - acc) / sl, 0, 1) : 0; qx[j] = S * mix(X[i], X[c], t); qy[j] = S * mix(Y[i], Y[c], t); break; } acc += sl; i++; }
   } }
+  if (profile.target) {
+    // Match the sum of chords used by the lap counter.
+    let length = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      length += hypot(qx[j] - qx[i], qy[j] - qy[i]);
+    }
+    const ratio = profile.target / length;
+    for (let i = 0; i < n; i++) { qx[i] *= ratio; qy[i] *= ratio; }
+    S *= ratio;
+  }
   const circ = (a, b) => { const d = abs(a - b) % n; return min(d, n - d); };
+  // A later point can approach by at most one chord per tile.
+  // Skip whole runs outside the two-segment or wall clearance radius.
+  let stride = step;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    stride = max(stride, hypot(qx[j] - qx[i], qy[j] - qy[i]));
+  }
+  stride += 1e-6;
   // find self-crossings, as many as the outline has
   const xs = [];
   if (wantX) {
     for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
+      const far = max(abs(qx[i] - qx[j]), abs(qy[i] - qy[j])) / stride;
+      if (far > 2) { j += ceil(far) - 3; continue; }
       const i1 = (i + 1) % n, j1 = (j + 1) % n, ax = qx[i1] - qx[i], ay = qy[i1] - qy[i], bx = qx[j1] - qx[j], by = qy[j1] - qy[j], d = ax * by - ay * bx;
       if (abs(d) < 1e-12) continue;
       const ex = qx[j] - qx[i], ey = qy[j] - qy[i], t = (ex * by - ey * bx) / d, u = (ex * ay - ey * ax) / d;
@@ -229,11 +332,16 @@ function trackTry(seed, pl, division) {
     if (xs.length !== wantX) return null;
   }
   // reject stretches closer than walls plus a gap, except crossings
-  const far = ceil(60 / step), gap2 = (2 * TRACK_HW + 8) ** 2, cw = ceil(40 / step);
+  const far = ceil(60 / step), gap2 = (2 * clearance + 8) ** 2, cw = ceil(40 / step);
   for (let i = 0; i < n; i++) for (let j = i + far; j < n; j++) {
     if (n - (j - i) < far) continue;
+    const dx = qx[i] - qx[j], dy = qy[i] - qy[j];
+    if (dx * dx + dy * dy >= gap2) {
+      j += max(0, floor((max(abs(dx), abs(dy)) - 2 * clearance - 8) / stride));
+      continue;
+    }
     if (xs.some(([cA, cB]) => (circ(i, cA) <= cw && circ(j, cB) <= cw) || (circ(i, cB) <= cw && circ(j, cA) <= cw))) continue;
-    const dx = qx[i] - qx[j], dy = qy[i] - qy[j]; if (dx * dx + dy * dy < gap2) return null;
+    return null;
   }
   // turn per waypoint, start line on the straightest stretch
   const kap = new Float64Array(n);
@@ -281,7 +389,7 @@ function trackTry(seed, pl, division) {
   };
   for (let i = 0; i < n; i++) { const j = (i + i0) % n; tr.px[i] = qx[j]; tr.py[i] = qy[j]; tr.kap[i] = kap[j]; tr.back[i] = i; tr.cut[i * 4] = tr.cut[i * 4 + 2] = -9; }
   // keep room round each bow centre
-  for (const [x, y] of rockAt) { let dm = 1e9; for (let i = 0; i < n; i++) dm = min(dm, hypot(tr.px[i] - x, tr.py[i] - y)); if (dm - TRACK_HW - 3 < 8) return null; R2(); }
+  for (const [x, y] of rockAt) { let dm = 1e9; for (let i = 0; i < n; i++) dm = min(dm, hypot(tr.px[i] - S*x, tr.py[i] - S*y)); if (dm - clearance - 3 < 8) return null; R2(); }
   // features on the lap, used[i]: 1 taken, 2 items still allowed
   const used = new Uint8Array(n), md = (k) => ((k % n) + n) % n;
   const mark = (a, b, v) => { for (let k = a; k <= b; k++) used[md(k)] = v; };
@@ -291,17 +399,26 @@ function trackTry(seed, pl, division) {
   const find = (len, pad, most) => { const c = []; for (let j = 0; j < n; j++) if (free(j - pad, j + len + pad) && turn(j, j + len) <= most) c.push(j); return c.length ? c[floor(R2() * c.length)] : -1; };
   mark(-14, 8, 1); // start grid
   for (const [cA, cB] of xs) {
-    const a = (cA - i0 + n) % n, b = (cB - i0 + n) % n, kind = P.cross === 3 ? 1 + floor(R2() * 2) : P.cross || 2;
+    const a = (cA - i0 + n) % n, b = (cB - i0 + n) % n, rolled = P.cross === 3 ? 1 + floor(R2() * 2) : P.cross || 2;
+    // If only one of several junctions fits, retain the overpass.
+    const kind = wantX === 1 && profile.crossings?.some(c => c.kind === 1)
+      ? 1 : profile.crossings?.[tr.cross.length]?.kind ?? rolled;
     tr.cross.push({ a, b, kind, up: R2() < 0.5 ? a : b });
     mark(a - 13, a + 13, 1); mark(b - 13, b + 13, 1);
   }
   // islands on gentle stretches, road widened round them
+  let fork = -1;
   const wide = [], isles = () => { for (let q = 0; q < P.isl; q++) {
     const at = find(20, 6, 0.3); if (at < 0) continue;
     mark(at - 5, at + 25, 2);
-    for (let k = 2; k <= 18; k++) wide.push([md(at + k), ISLE_ROAD]);
-    // Consecutive marked waypoints span the island, including both end faces.
-    for (let k = 4; k <= 16; k++) tr.isl[md(at + k)] = ISLE_HW;
+    const split = TERRAIN[pl] && pl === 3;
+    if (split) fork = at + 10;
+    for (let k = 2; k <= 18; k++) {
+      // Fan out the two lanes together. Keep the rounded entry and exit.
+      const extra = split ? 2.8 * sstep(5, 1, abs(k - 10)) : 0;
+      wide.push([md(at + k), ISLE_ROAD + extra]);
+      if (k >= 4 && k <= 16) tr.isl[md(at + k)] = ISLE_HW + extra;
+    }
   } };
   // place jumps on straights running JUMP_LAND tiles past the end, else a new outline
   tr.hole = P.hole;
@@ -310,9 +427,16 @@ function trackTry(seed, pl, division) {
     for (let j = 0; j < n; j++) if (free(j - pad, j + sp + pad + 4) && turn(j - (kind === 3 ? (P.gapRun ?? 3) : 3), j + sp + (kind === 4 ? JUMP_LAND + 4 : JUMP_LAND)) <= 0.05) c.push(j);
     return c.length ? c[floor(R2() * c.length)] : -1; };
   for (let q = 0; q < P.jumps.length && tr.jumps.length < 4; q++) {
-    const kind = P.jumps[q], at = jfind(kind);
+    if (pl === 1 && alt && q === 1) break;
+    // A new pair on a stretched lap could displace both the ledge and a crest.
+    let kind = P.jumps[q], at = -1;
+    if (pl === 4 && TERRAIN[pl] && kind === 2 && (profile.trailer || (profile.pair ?? (Math.imul(originalSeed, 0x9e3779b1) < 0x18000000)))) {
+      at = jfind(1);
+      if (at >= 0) kind = 1;
+    }
+    if (at < 0) at = jfind(kind);
     if (at < 0) { if (q === 0) return null; continue; }
-    if (kind === 1 && tr.jumps.length > 2) continue;
+    if (jumpSlots(tr) + (kind === 1 ? 2 : 1) > 4) continue;
     tr.jumps.push([kind, at]); mark(at - 10, at + jumpSpan(tr, kind) + 14, 1);
     if (P.gapRun) {
       // Keep the full approach clear, also for the single gap in Division B.
@@ -376,6 +500,9 @@ function trackTry(seed, pl, division) {
       for (let k = -9; k <= 9; k++) { const q = md(i + k); tr.pz[q] = mix(tr.pz[q], zt, 1 - sstep(3.5, 9, abs(k))); } } }
     for (const c of X) for (const i of [c.a, c.b]) for (let k = -16; k <= 16; k++) { const q = md(i + k); flatX[q] = max(flatX[q], 1 - sstep(8, 16, abs(k))); if (c.kind === 1 && i === c.up && abs(k) <= BRIDGE_DECK) tr.deck[q] = 1; }
   }
+  terrainCrossJump(tr, turn, gapRun);
+  terrainStraight(tr, turn, used, gapRun, originalSeed, alt);
+  terrainApply(tr, originalSeed, gapRun, profile.trailer);
   for (let i = 0; i < n; i++) tr.uz[i] += tr.pz[i]; // road height without jumps
   if (P.gapRun && tr.jumps.some(([, at]) => tr.pz[at] - tr.pz[tr.back[at]] > GAP_CLIMB)) return null;
   for (let i = 0; i < n; i++) {
@@ -384,6 +511,12 @@ function trackTry(seed, pl, division) {
   }
   { let m = 0; for (const [kind, at] of tr.jumps) for (let e = 0; e < (kind === 1 ? 2 : 1) && m < 4; e++, m++) { tr.marks[m * 2] = tr.sd[md(at + e * HUMP_TWO)]; tr.marks[m * 2 + 1] = tr.sd[md(at + e * HUMP_TWO + JUMP_LIP[kind])]; }
     for (; m < 4; m++) tr.marks[m * 2] = tr.marks[m * 2 + 1] = -1e6; }
+  // Gate and grid stay standard. Keep full passing lanes around islands.
+  if (extra) for (let i = 0; i < n; i++) {
+    const gate = sstep(14, 24, circ(i, 0));
+    const island = tr.isl[i] ? 0 : 1 - sstep(TRACK_HW, ISLE_ROAD, tr.w[i]);
+    tr.w[i] = max(5.2, tr.w[i] + extra * gate * island);
+  }
   // banking from bends, smoothed, none on jumps or crossings
   { let b = new Float64Array(n), t = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -433,10 +566,11 @@ function trackTry(seed, pl, division) {
   }
   // road items: oil and mines off start, jumps and crossings, bonuses spread round the lap
   { const it = [], taken = [], okAt = (i) => used[i] !== 1 && !tr.deck[i] && !taken.some((t) => circ(t, i) < 5);
-    const put = (kind, i, side) => {
+    const put = (kind, i, side, slot = it.length) => {
       const j = (i + 1) % n, x = (tr.px[i] + tr.px[j]) / 2 - tr.dy[i] * side, y = (tr.py[i] + tr.py[j]) / 2 + tr.dx[i] * side;
       if (!trackRay(tr, x, y, trackZ(tr, i, 0.5) + 5, 0, 0, -1, 10, i)) return;
-      taken.push(i); it.push(kind, x, y, trackZ(tr, i, 0.5) + 5 - TR_HIT[0], TR_HIT[1], TR_HIT[2], TR_HIT[3], i, tr.sd[i] + tr.dl[i] / 2, side);
+      if (slot === it.length) taken.push(i);
+      it.splice(slot, ITEM_N, kind, x, y, trackZ(tr, i, 0.5) + 5 - TR_HIT[0], TR_HIT[1], TR_HIT[2], TR_HIT[3], i, tr.sd[i] + tr.dl[i] / 2, side);
     };
     // Positive curvature and positive side point left. Reserve bends before loose items.
     if (P.insidePads) {
@@ -449,7 +583,7 @@ function trackTry(seed, pl, division) {
         }
         if (!bends.length) break;
         const i = bends[floor(R2() * bends.length)], w = min(tr.w[i], tr.w[md(i + 1)]);
-        put(IT_BACK, i, q === P.back - 1 && centre ? 0 : Math.sign(tr.kap[i]) * (w - 2.15));
+        put(IT_BACK, i, q === P.back - 1 && centre && extra >= 0 ? 0 : Math.sign(tr.kap[i]) * (w - 2.15));
         mark(i - 6, i + 6, 1);
       }
     }
@@ -458,14 +592,50 @@ function trackTry(seed, pl, division) {
     const clear = (a, b) => { for (let k = a; k <= b; k++) if (used[md(k)] === 1) return false; return true; };    // pads: only before 70 m of clear straight
     for (let q = 0; q < P.pads; q++) { const c = []; for (let j = 0; j < n; j++) if (free(j - 3, j + 6) && clear(j + 7, j + 17) && turn(j - 2, j + 17) <= 0.05 && okAt(j)) c.push(j);
       if (c.length) { const i = c[floor(R2() * c.length)]; put(IT_PAD, i, (R2() * 2 - 1) * (min(tr.w[i], tr.w[(i + 1) % n]) - 3)); mark(i - 6, i + 8, 1); } }
-    for (let q = 0; q < P.bonus; q++) for (let e = 0; e < 40; e++) { const i = md(round((q + 0.5 + (R2() - 0.5) * 0.6) / P.bonus * n) + e * 3); if (okAt(i)) { put(IT_FIX + q % 3, i, across(i)); break; } }
+    // Keep the normal distribution around the lap. At most one supply
+    // pickup can land on either lane of the split or its approaches.
+    let supplied = false;
+    const supplyAt = i => {
+      if (!okAt(i)) return false;
+      if (fork < 0 || circ(i, fork) > 14) return true;
+      if (supplied) return false;
+      supplied = true;
+      return true;
+    };
+    for (let q = 0; q < P.bonus; q++) for (let e = 0; e < 40; e++) { const i = md(round((q + 0.5 + (R2() - 0.5) * 0.6) / P.bonus * n) + e * 3); if (supplyAt(i)) { put(IT_FIX + q % 3, i, across(i)); break; } }
     for (let q = 0; q < P.oil + P.mines; q++) for (let e = 0; e < 30; e++) { const i = floor(R2() * n); if (okAt(i)) { put(q < P.oil ? IT_OIL : IT_MINE, i, across(i)); break; } }
     // slowing heaps
     for (let q = 0; q < (P.slow || 0); q++) for (let e = 0; e < 30; e++) { const i = floor(R2() * n); if (okAt(i)) { put(IT_SLOW, i, across(i)); break; } }
     // reversed pads, on straights
-    if (!P.insidePads) for (let q = 0; q < (P.back || 0); q++) { const c = []; for (let j = 0; j < n; j++) if (free(j - 6, j + 6) && turn(j - 6, j + 6) <= 0.05 && okAt(j)) c.push(j);      if (c.length) { const i = c[floor(R2() * c.length)]; put(IT_BACK, i, (R2() * 2 - 1) * (min(tr.w[i], tr.w[(i + 1) % n]) - 3)); mark(i - 6, i + 8, 1); } }
+    if (!P.insidePads) for (let q = 0; q < (P.back || 0); q++) {
+      const c = [];
+      for (let j = 0; j < n; j++) if (free(j - 6, j + 6) && turn(j - 6, j + 6) <= 0.05 && okAt(j)) c.push(j);
+      if (c.length) {
+        const i = c[floor(R2() * c.length)], room = min(tr.w[i], tr.w[md(i+1)]) - 3;
+        const side = R2() * 2 - 1;
+        // Leave a clear passing lane on narrow roads, even after a knockback.
+        const edge = extra < 0 ? min(room, 2.5) : 0;
+        put(IT_BACK, i, edge ? (side < 0 ? -1 : 1) * max(edge, abs(side) * room) : side * room);
+        mark(i - 6, i + 8, 1);
+      }
+    }
     // money and shells, placed last between the other bonuses
-    for (let q = 0; q < 4; q++) for (let e = 0; e < 40; e++) { const i = md(round((q + 0.25 + (R2() - 0.5) * 0.3) / 4 * n) + e * 3); if (okAt(i)) { put(q & 1 ? IT_SHELL : IT_MONEY, i, across(i)); break; } }
+    for (let q = 0; q < 4; q++) for (let e = 0; e < 40; e++) { const i = md(round((q + 0.25 + (R2() - 0.5) * 0.3) / 4 * n) + e * 3); if (supplyAt(i)) { put(q & 1 ? IT_SHELL : IT_MONEY, i, across(i)); break; } }
+    // A reverse arrow can throw a car back into a spill repeatedly.
+    // Check after placement: bend arrows are laid before hazards, straight ones after.
+    if (profile.target || extra > 0) for (let a = 0; a < it.length; a += ITEM_N) {
+      if (it[a] !== IT_BACK || abs(it[a + IT_SIDE]) >= 2.5) continue;
+      const i = it[a + IT_TILE];
+      for (let b = 0; b < it.length; b += ITEM_N) {
+        if (it[b] !== IT_OIL && it[b] !== IT_SLOW && it[b] !== IT_MINE) continue;
+        if (md(i - it[b + IT_TILE]) > 12) continue;
+        const w = min(tr.w[i], tr.w[md(i + 1)]);
+        const side = P.insidePads ? sign(tr.kap[i]) * (w - 2.15)
+          : (it[a + IT_SIDE] < 0 ? -1 : 1) * min(w - 3, 2.5);
+        put(IT_BACK, i, side, a);
+        break;
+      }
+    }
     // Retry an outline with no safe place for the featured item.
     const required = INTRO_ITEM[P.intro];
     if (P[P.intro] && required !== undefined && !it.some((kind, i) => i % ITEM_N === IT_K && kind === required)) return null;
@@ -546,7 +716,7 @@ function trackRayRange(tr, ox0, oy0, oz0, dx, dy, dz, tmax0, hint, span) {
   for (let k = a; k <= b; k++) {
     const i = ((k % n) + n) % n, o = i * 12; let t;
     const deck = tr.islandDeck?.[i];
-    if (deck && abs(trackSide(tr,i,ox0,oy0)) <= ISLE_HW + .5 + tmax*abs(dy*tr.dx[i]-dx*tr.dy[i])) {
+    if (deck && abs(trackSide(tr,i,ox0,oy0)) <= max(tr.isl[i], tr.isl[(i+1)%n]) + .5 + tmax*abs(dy*tr.dx[i]-dx*tr.dy[i])) {
       for (let f=0;f<deck.length;f+=12) {
         t = trackTri(deck,f,f+3,f+6,ox,oy,oz,dx,dy,dz);
         if (t >= 0 && t < best) { best=t; tile=i; tri=3; deckFace=f; }

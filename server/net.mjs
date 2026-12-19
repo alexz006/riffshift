@@ -5,27 +5,32 @@ import { WebSocketServer } from 'ws';
 import { createServerMatch, DRIVER_BYTES } from './match.mjs';
 import { pointsOf } from './score.mjs';
 import { keyOf } from './me.mjs';
-import { trackMake, inputUnpack, deltaPack, fitPlanetCar as carFit, SIM_HASH, SIM_HZ, PLANETS, CAR_TYPES, rivalCars, DIFFICULTY, INPUT_MAX, MUSTANG_POINTS, netDesc } from './sim.mjs';
+import { circuitCache } from './circuits.mjs';
+import { TRACK_DEFAULT, trackMake, inputUnpack, deltaPack, fitPlanetCar as carFit, SIM_HASH, SIM_HZ, PLANETS, CAR_TYPES, rivalCars, DIFFICULTY, INPUT_MAX, MUSTANG_POINTS, netDesc } from './sim.mjs';
 
-export const NET_V = 4, MSG_SNAP = 1, MSG_EVENTS = 2;
+export const NET_V = 5, MSG_SNAP = 1, MSG_EVENTS = 2;
 // bytes, messages a second, cars, ms to get ready, to load and to sit idle, starts missed in a row, steps of catch-up, ticks per snapshot, rooms in a list, races at once
 export const LIMITS = { json: 4096, input: 64, rate: 80, cars: 8, ready: 60000, load: 20000, idle: 300000, missed: 2, catchUp: 4, snap: 3, list: 30, races: 10,
   // ms a lost racer keeps the car, total connections and rooms, per minute from one address: connections, rooms, wrong codes; unsent bytes that skip snapshots, ms of that before the close
   reserve: 30000, conns: 400, rooms: 200, perMin: [8, 3, 5], slow: 65536, slowFor: 5000 };
 // Quick Race and the defaults of a new room, planet -1: the server draws one
-export const STANDARD = { open: false, planet: -1, laps: 3, players: 8, level: 1, bots: -1 };
+export const STANDARD = { ...TRACK_DEFAULT, open: false, planet: -1, laps: 3, players: 8, level: 1, bots: -1 };
 const RING = 16, NICK = /^[A-Za-z0-9 _-]{3,16}$/, CODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', STEP = 1000 / SIM_HZ, PAINTS = 8, MUSTANG = CAR_TYPES.findIndex((c) => c.id === 'mustang');
 const TRACKS = PLANETS.flatMap((_, planet) => [20261207, 977, 31337].map((seed) => [planet, seed]));
 // what a room's maker may set
-const SET = { bots: (v) => Number.isInteger(v) && v >= -1 && v < LIMITS.cars, open: (v) => typeof v === 'boolean', planet: (v) => Number.isInteger(v) && v >= -1 && v < PLANETS.length, laps: (v) => [1, 3, 5, 8].includes(v), players: (v) => Number.isInteger(v) && v >= 2 && v <= LIMITS.cars, level: (v) => Number.isInteger(v) && v >= 0 && v < DIFFICULTY.length };
+const SET = {
+  len: v => Number.isInteger(v) && v >= -2 && v <= 3,
+  wid: v => Number.isInteger(v) && v >= -2 && v <= 2,
+  bots: (v) => Number.isInteger(v) && v >= -1 && v < LIMITS.cars, open: (v) => typeof v === 'boolean', planet: (v) => Number.isInteger(v) && v >= -1 && v < PLANETS.length, laps: (v) => [1, 3, 5, 8].includes(v), players: (v) => Number.isInteger(v) && v >= 2 && v <= LIMITS.cars, level: (v) => Number.isInteger(v) && v >= 0 && v < DIFFICULTY.length };
 
 // opts: db (players' book: enter, add; plain or promised answers), server (http.Server), origins (allowed Origin values), tracks ([[planet, seed]]), standard (settings), races (limit), now (clock, ms), timer (false: the host calls pump), lag (tests), addr (false: no limits by address), proxy (true: address from X-Real-IP), rtc (true or { ip, ...PeerConnection options }: snapshots and input over an unreliable WebRTC channel)
 export function createNet(opts) {
   const db = opts.db;
   const now = opts.now || (() => performance.now()), origins = opts.origins || null, lag = opts.lag || null;
   const standard = { ...STANDARD, ...opts.standard }, maxRaces = opts.races || LIMITS.races;
-  // build tracks once, outside the race loop
-  const tracks = (opts.tracks || TRACKS).map(([planet, seed]) => ({ planet, seed, track: trackMake(seed, planet) }));
+  // Prewarm Quick Race. A custom build starts only when the room has a race slot.
+  const custom = circuitCache(maxRaces, LIMITS.load);
+  const tracks = (opts.tracks || TRACKS).map(([planet, seed]) => ({ planet, seed, track: trackMake(seed, planet, 1, standard) }));
   const sessions = new Map(), rooms = new Map(), conns = new Set(), handlers = {}, waiting = [];
   const inp = { seq: 0, n: 0, buttons: new Uint8Array(INPUT_MAX), steer: new Int8Array(INPUT_MAX) };
   const addr = new Map(), hist = new Uint32Array(256); // turns by length, 0.25 ms a cell
@@ -130,7 +135,7 @@ export function createNet(opts) {
     s.c = c; c.s = s; s.me = c.me; s.lost = 0; nickKeep(s);
     tell(s, { t: 'hi', v: NET_V, earned: s.me.earned, id: s.id, nick: s.nick, token: s.token, sim: SIM_HASH, room: !!s.room });
     const r = s.room; if (!r) return;
-    if (s.state === 'load') tell(s, loadMsg(r));
+    if (s.state === 'load' && r.pick.track) tell(s, loadMsg(r));
     if (s.state === 'race') { s.put = r.match.bind(s.slot); s.base = 0; tell(s, startMsg(r, s)); if (r.scores[s.slot]) tell(s, { ...r.scores[s.slot], earned: s.me.earned }); }
     roomTell(r);
   }
@@ -220,11 +225,24 @@ export function createNet(opts) {
   }
   function load(r) {
     r.phase = 'load'; r.tryId++; r.until = now() + LIMITS.load; r.seed = rint(0x7fffffff);
-    for (const s of r.racers) tell(s, loadMsg(r));
+    const attempt = r.tryId;
+    const live = () => rooms.get(r.code) === r && r.phase === 'load' && r.tryId === attempt;
+    const publish = () => {
+      for (const s of r.racers) tell(s, loadMsg(r));
+      roomTell(r);
+    };
+    if (r.set.len === standard.len && r.set.wid === standard.wid) return publish();
+    // Never mutate the prebuilt entry used by other rooms.
+    r.pick = { planet: r.pick.planet, seed: r.pick.seed };
     roomTell(r);
+    custom.get(r.pick, r.set).then(track => {
+      if (!live()) return;
+      r.pick.track = track;
+      publish();
+    }, () => { if (live()) lobby(r, 'load'); });
   }
-  const loadMsg = (r) => ({ t: 'load', try: r.tryId, planet: r.pick.planet, seed: r.pick.seed });
-  const startMsg = (r, s) => ({ t: 'start', try: r.tryId, run: s.run, planet: r.pick.planet, seed: r.pick.seed, race: r.seed, laps: r.set.laps, level: r.set.level, types: r.types, paints: r.paints, bots: r.bots, grid: r.grid, slot: s.slot, names: r.names });
+  const loadMsg = (r) => ({ t: 'load', len: r.set.len, wid: r.set.wid, try: r.tryId, planet: r.pick.planet, seed: r.pick.seed });
+  const startMsg = (r, s) => ({ t: 'start', len: r.set.len, wid: r.set.wid, try: r.tryId, run: s.run, planet: r.pick.planet, seed: r.pick.seed, race: r.seed, laps: r.set.laps, level: r.set.level, types: r.types, paints: r.paints, bots: r.bots, grid: r.grid, slot: s.slot, names: r.names });
   // Build the race of those who confirmed the track.
   function begin(r) {
     const go = r.racers.filter((s) => s.ok && may(s, s.car));
@@ -331,6 +349,7 @@ export function createNet(opts) {
   };
   handlers.loaded = (s, m) => {
     const r = s.room; if (!r || r.phase !== 'load' || s.state !== 'load' || m.try !== r.tryId) return; // ignore a late answer
+    if (!r.pick.track) return;
     if (m.sim !== SIM_HASH || m.track !== r.pick.track.hash) { err(s, 'version'); leave(s, 'version'); return; }
     s.ok = true; if (r.racers.every((x) => x.ok)) begin(r);
   };
@@ -428,7 +447,7 @@ export function createNet(opts) {
     // device is in a race or its profile is being changed
     busy: (device) => { if (held.has(device)) return true; for (const s of all()) if (s.me.device === device && racing(s)) return true; return false; },
     listen: (port, host = '127.0.0.1') => new Promise((ok) => http.listen(port, host, () => ok(http.address().port))),
-    close() { clearInterval(timer); clearInterval(alive); for (const c of conns) { rtcOff(c); c.ws.terminate(); } wss.close(); http.close(); },
+    close() { custom.close(); clearInterval(timer); clearInterval(alive); for (const c of conns) { rtcOff(c); c.ws.terminate(); } wss.close(); http.close(); },
     // Host restart: close every connection with the restart code, wait a second at most.
     async stop() {
       clearInterval(timer); clearInterval(alive); http.close(); for (const c of conns) { rtcOff(c); c.ws.close(4004); }

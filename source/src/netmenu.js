@@ -1,7 +1,7 @@
 // Multiplayer menu: nick, Quick Race, rooms, the room lobby.
 const MP_NICK = /^[A-Za-z0-9 _-]{3,16}$/, MP_TEXT = { duel: 'Two players must load to race without bots', nick: 'Nick: 3 to 16 letters, digits, spaces, _ or -', code: 'No room with this code', full: 'The room is full', version: 'The game was updated: reload the page', idle: 'Removed for inactivity', lost: 'Connection lost', restart: SERVER_RESTART, off: 'Server unavailable', load: 'Nobody loaded the circuit in time', cancel: 'Start cancelled', expired: 'Session expired', limit: 'Too many tries: wait a minute', car: 'The Stallion takes ' + MUSTANG_POINTS + ' points from Quick race', busy: 'This player is already in a race', profile: RIDER_TEXT.out, out: RIDER_TEXT.out, base: RIDER_TEXT.base };
 let mpNick = kept('scrapNick', '') || 'Guest-' + (1000 + floor(Math.random() * 9000)), mpCode = '', mpMsg = '', mpRoom = null, mpList = null, mpOffer = null, mpWatch = null, mpWant = null, mpAt = 0, mpAll = false;
-const mpSet = { open: true, planet: -1, laps: 3, players: 8, level: 0, bots: -1 };
+const mpSet = { ...TRACK_DEFAULT, open: true, planet: -1, laps: 3, players: 8, level: 0, bots: -1 };
 const mpOn = () => body.className === 'k' && campScr.startsWith('mp'), mpRedraw = () => { if (!mpOn()) return; const at = ($('cg').querySelector('[data-keep]') || {}).scrollTop; campDraw(); const box = $('cg').querySelector('[data-keep]'); if (box && at) box.scrollTop = at; };
 const mpMine = () => mpRoom && mpRoom.seats.find((x) => x.id === net.id);
 // Send to the server, connecting first when needed.
@@ -55,10 +55,11 @@ async function mpRestart() {
   if (mpMsg === MP_TEXT.restart) { mpMsg = MP_TEXT.off; mpRedraw(); }
 }
 const mpClock = (ms) => { const s = max(0, ceil(ms / 1000)); return floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const mpTrack = S => trackLengthLabel(S.len) + ' · ' + (TRACK_HW + S.wid) * 2 + ' m';
 const botLabel = S => S.bots === 0 ? 'No bots' : (S.bots < 0 ? 'Auto' : 'Up to ' + S.bots) + ' · ' + DIFFICULTY[S.level].name + ' bots';
 function mpRows() {
   const L = (mpList || []).filter((r) => mpAll || (r.phase === 'lobby' && r.people < r.players));
-  return L.length ? L.map((r) => `<div data-room="${r.code}" class=r style="align-items:center;gap:16px"><b style="width:80px">${r.code}</b>${planetIcon(r.planet, 32)}<span style="flex:1">${PLANETS[r.planet].name} &middot; ${r.laps} laps &middot; ${botLabel(r)}</span><span>${r.people}/${r.players}</span><span class=k style="width:70px">${r.people >= r.players ? 'Full' : r.phase === 'lobby' ? 'Lobby' : 'Racing'}</span>${cBtn('mpgo:' + r.code, 'Join', '', r.people >= r.players, 'min-height:34px;font-size:20px;padding:4px 16px 2px')}</div>`).join('') : `<div class=d>${mpList ? 'No rooms now. Quick race opens one.' : 'Loading'}</div>`;
+  return L.length ? L.map((r) => `<div data-room="${r.code}" class=r style="align-items:center;gap:16px"><b style="width:80px">${r.code}</b>${planetIcon(r.planet, 32)}<span style="flex:1">${PLANETS[r.planet].name} &middot; ${r.laps} laps &middot; ${mpTrack(r)} &middot; ${botLabel(r)}</span><span>${r.people}/${r.players}</span><span class=k style="width:70px">${r.people >= r.players ? 'Full' : r.phase === 'lobby' ? 'Lobby' : 'Racing'}</span>${cBtn('mpgo:' + r.code, 'Join', '', r.people >= r.players, 'min-height:34px;font-size:20px;padding:4px 16px 2px')}</div>`).join('') : `<div class=d>${mpList ? 'No rooms now. Quick race opens one.' : 'Loading'}</div>`;
 }
 function mpRooms(m) {
   const prev = mpList; mpList = m.list;
@@ -91,17 +92,27 @@ function mpRooms(m) {
   mountPlanets(box);
 }
 function mpDraw(s) {
-  const seg = (a, list, cur, names) => `<div class=r style="gap:6px">${list.map((n, i) => cBtn(a + ':' + n, names ? names[i] : n, n === cur ? 'on' : '', false, 'flex:1;padding:6px 0 2px;min-height:38px;font-size:22px')).join('')}</div>`;
+  const seg = (a, list, cur, names) => `<div class=r style="gap:6px">${list.map((n, i) => cBtn(a + ':' + n, names ? names[i] : n, n === cur ? 'on' : '', false, 'flex:1;padding:6px 0 2px;min-height:38px;font-size:' + (a === 'mps:bots' ? 18 : 22) + 'px')).join('')}</div>`;
   const row = (label, inner) => `<div class=col style="gap:4px"><div class=k>${label}</div>${inner}</div>`, field = 'font:inherit;font-size:22px;padding:8px 12px;border-radius:10px;border:2px solid #8690d0;background:#0b0d24;color:#fff;user-select:text;-webkit-user-select:text;min-width:0';
   const planets = [-1, ...PLANETS.map((p, k) => k)], down = mpMsg === MP_TEXT.restart, msg = `<div style="min-height:22px"><b>${down ? '' : mpMsg}</b></div>`;
   const setRows = (S, a) => {
     const planetRow = list => `<div class=r style="gap:6px">${list.map(k => cBtn(a + ':planet:' + k,
       k < 0 ? 'Random' : planetIcon(k, 30) + PLANETS[k].name, k === S.planet ? 'on' : '', false,
       `display:flex;align-items:center;justify-content:center;gap:6px;flex:${k < 0 ? .72 : 1};padding:2px 0 4px;min-height:38px;font-size:${a === 'mps' ? 17 : 19}px`)).join('')}</div>`;
-    return row('Planet', planetRow(planets.slice(0, 4)) + planetRow(planets.slice(4))) +
-      row('Laps', seg(a + ':laps', [1, 3, 5, 8], S.laps)) +
-      row('Bots', seg(a + ':bots', [-1, 0, 1, 2, 3, 4, 5, 6, 7], S.bots, ['Auto', 'Off', 1, 2, 3, 4, 5, 6, 7])) +
-      (S.bots === 0 ? '' : row('Bot difficulty', seg(a + ':level', DIFFICULTY.map((d, i) => i), S.level, DIFFICULTY.map(d => d.name))));
+    const lengths = [-2, -1, 0, 1, 2, 3], widths = [-2, -1, 0, 1, 2];
+    const compact = (label, inner) => a === 'mpm' ? row(label, inner) :
+      `<div class=r style="align-items:center;gap:6px"><div class=k style="width:104px;font-size:15px">${label}</div><div style="flex:1">${inner}</div></div>`;
+    const course = row('Planet', planetRow(planets.slice(0, 4)) + planetRow(planets.slice(4))) +
+      compact('Lap length', seg(a + ':len', lengths, S.len, lengths.map(trackLengthLabel))) +
+      compact('Road width', seg(a + ':wid', widths, S.wid, widths.map(w => (TRACK_HW + w) * 2 + ' m'))) +
+      compact('Laps', seg(a + ':laps', [1, 3, 5, 8], S.laps));
+    const bots = compact('Bots', seg(a + ':bots', [-1, 0, 1, 2, 3, 4, 5, 6, 7], S.bots, ['Auto', 'Off', 1, 2, 3, 4, 5, 6, 7])) +
+      (S.bots === 0 ? '' : compact('Bot difficulty', seg(a + ':level', DIFFICULTY.map((d, i) => i), S.level, DIFFICULTY.map(d => d.name))));
+    if (a === 'mps') return course + bots;
+    return '<div class=r style="gap:22px;align-items:flex-start"><div class="p col" style="flex:1.2;gap:18px">' + course +
+      '</div><div class="p col" style="flex:1;gap:18px">' +
+      row('Access', seg('mpm:open', [true, false], S.open, ['Public', 'By code only'])) +
+      row('Max players', seg('mpm:players', [2, 3, 4, 5, 6, 7, 8], S.players)) + bots + '</div></div>';
   };
   if (s === 'mp') topLoad();
   if (s === 'mp') return cTop('Multiplayer', '<span class=d>Quick race fills empty slots with bots</span>') + (down ? `<div class=alarm>${mpMsg}</div>` : '') + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class="p col" style="width:440px;gap:12px">' +
@@ -110,8 +121,8 @@ function mpDraw(s) {
     (mpOffer ? `<div class="p col sel" style="width:400px;gap:10px"><div class=k>Quick race</div><div>A race with ${mpOffer.people} player${mpOffer.people > 1 ? 's' : ''} is running. Wait for the next one in its room, or race bots now.</div>${cBtn('mpgo:' + mpOffer.code, 'Wait in the room')}${cBtn('mpown', 'Race bots now', 'a')}</div>` : '') +
     `<div class="p col" style="flex:1;max-width:460px;margin-left:auto;max-height:100%;gap:10px${topData ? '' : ';visibility:hidden'}"><div class=sb style="align-items:baseline"><span class=k>Top racers</span><span class=d style="font-size:14px">Points from Quick race</span></div><div id=mptop data-keep class=col style="min-height:0;gap:5px;overflow:auto;padding-right:10px">${topRows()}</div></div>` +
     '</div><div class=r>' + cBtn('mpexit', 'Main menu') + '</div>';
-  if (s === 'mpmake') return cTop('Create a room', '<span class=d>Auto fills the grid to 8. Players take priority over bots.</span>') + '<div class="p col" style="width:640px;gap:10px">' + row('Access', seg('mpm:open', [true, false], mpSet.open, ['Public', 'By code only'])) + setRows(mpSet, 'mpm') + row('Max players', seg('mpm:players', [2, 3, 4, 5, 6, 7, 8], mpSet.players)) + msg +
-    '</div><div class=r style="margin-top:auto">' + cBtn('mpscr:mp', 'Back') + cBtn('mpcreate', 'Create', 'a') + '</div>';
+  if (s === 'mpmake') return cTop('Create a room', '<span class=d>Auto fills the grid to 8. Players take priority over bots.</span>') + setRows(mpSet, 'mpm') + msg +
+    '<div class=r style="margin-top:auto">' + cBtn('mpscr:mp', 'Back') + cBtn('mpcreate', 'Create', 'a') + '</div>';
   if (s === 'mplist') {
     return cTop('Public rooms', cBtn('mpall', mpAll ? 'All rooms' : 'Joinable', 'on')) + '<div data-keep class="p col" style="flex:1;min-height:0;gap:6px;overflow:auto">' + mpRows() +
       '</div><div style="min-height:22px"><b id=mpListMsg>' + mpMsg + '</b></div><div class=r>' + cBtn('mpscr:mp', 'Back') + cBtn('mplist', 'Refresh') + '</div>';
@@ -135,10 +146,10 @@ function mpDraw(s) {
   else if (!R.set.bots && N === 2) status = `${rd}/2 ready &middot; The race starts when both players are ready`;
   else if (N > 1) status = `${rd}/${N} ready &middot; ${max(R.set.bots ? 1 : 2, ceil(N / 2)) - rd} more to start the countdown`;
   else status = 'Press Ready to race the bots now, or wait for players';
-  return cTop('Room ' + R.code, `${planetIcon(R.planet, 48)}<span class=c style="font-size:18px">${PLANETS[R.planet].name} &middot; ${R.set.laps} laps &middot; ${botLabel(R.set)} &middot; ${R.set.open ? 'public' : 'by code'}</span>`) + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class="p col" style="width:480px;gap:6px"><div class=k>Players ' + R.seats.length + '/' + R.set.players + '</div>' + (R.phase === 'race' ? '' : '<div class=d>' + (R.phase === 'lobby' ? (R.left ? 'Ready: ' : 'If all ready: ') : 'Grid: ') + lineup + '</div>') +
+  return cTop('Room ' + R.code, `${planetIcon(R.planet, 48)}<span class=c style="font-size:18px">${PLANETS[R.planet].name} &middot; ${R.set.laps} laps &middot; ${mpTrack(R.set)} &middot; ${botLabel(R.set)} &middot; ${R.set.open ? 'public' : 'by code'}</span>`) + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class="p col" style="width:480px;gap:6px"><div class=k>Players ' + R.seats.length + '/' + R.set.players + '</div>' + (R.phase === 'race' ? '' : '<div class=d>' + (R.phase === 'lobby' ? (R.left ? 'Ready: ' : 'If all ready: ') : 'Grid: ') + lineup + '</div>') +
     (mpWatch && I.state === 'wait' ? mpWatch.order.map((x, i) => `<div class=r style="gap:10px"><span class=k style="width:24px">${i + 1}</span><span${x.nick === I.nick ? ' style="color:#ffd23f"' : ''}>${x.nick || 'Bot'}</span></div>`).join('') :
       R.seats.map((x) => `<div class=r style="align-items:center;gap:10px"><i style="width:14px;height:14px;border-radius:50%;background:${cPaint(x.paint)}"></i><b style="flex:1${x.id === net.id ? ';color:#ffd23f' : ''}">${x.nick}</b><span class=d>${CAR_TYPES[x.car].name}</span><span class=k style="width:150px;text-align:right${x.ready ? ';color:#7dff9c' : ''}">${x.ready ? 'Ready' : x.on ? state[x.state] : 'No connection'}</span></div>`).join('')) +
-    '</div><div style="flex:1"></div><div class="p col" style="width:500px;gap:6px">' +
+    '</div><div style="flex:1"></div><div class="p col" style="width:540px;gap:4px">' +
     row('Your car', `<div class=r style="align-items:center;gap:10px">${cBtn('mpcar:-1', '&lsaquo;', '', fixed, 'padding:6px 16px 2px')}<div style="flex:1;text-align:center"><div class=h style="font-size:26px">${CAR_TYPES[mine].name}</div><div class=d style="font-size:13px">${CAR_TYPES[mine].note}</div></div>${cBtn('mpcar:1', '&rsaquo;', '', fixed, 'padding:6px 16px 2px')}</div>`) +
     '<div class=r style="gap:6px">' + PAINTS.map((q, k) => `<button data-a="mppaint:${k}"${busy ? ' disabled' : ''} aria-label="Colour ${k + 1}" class=sw style="flex:1;height:24px;background:${cPaint(k)};border-color:${k === I.paint ? '#ffd23f' : '#8690d0'}"></button>`).join('') + '</div>' +
     (maker ? setRows(R.set, 'mps') : '') + '</div></div>' +

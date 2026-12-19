@@ -700,6 +700,13 @@ function raceRestore(race, ci) {
   }
   // beside an island
   { const il = max(tr.isl[at], tr.isl[(at + 1) % n]); carPlace(race, ci, at, atC, il > 0 ? (il + min(tr.w[at], tr.w[(at + 1) % n])) / 2 : 0); }
+  // A persistent spike mat on the recovery point can spin the car forever.
+  // Clear only the immediate footprint, not traps on a different road level.
+  for (let q = 0, M = race.mines; q < M.length; q += MINE_N) {
+    if (M[q + M_T] <= 0 || M[q + M_K] !== 4) continue;
+    const dx = M[q + M_X] - C[o + C_PX], dy = M[q + M_X + 1] - C[o + C_PY];
+    if (abs(M[q + M_X + 2] - C[o + C_PZ]) < 2 && dx * dx + dy * dy < 25) M[q + M_T] = 0;
+  }
   C[o + C_TILE] = at; C[o + C_INV0] = -1; C[o + C_INV] = 0;
   if (C[o + C_LIFE] <= 0) { C[o + C_LIFE] = race.life[ci]; for (let w = 0; w < 4; w++) C[o + C_WEAR + w] = 0; }
 }

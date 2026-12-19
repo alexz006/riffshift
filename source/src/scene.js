@@ -2,7 +2,7 @@
 const SUN = (() => { const a = 24 * D2R, h = 205 * D2R; return [cos(a) * cos(h), cos(a) * sin(h), sin(a)]; })(); // direction to the sun
 const SUN_COL = [9.2, 6.2, 3.9];
 const INST_MAX = 2400, INST_F = 28; // per instance: matrix, tint, damage, part place
-const frameF = new Float32Array(104), frameU = ubuf(416, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
+const frameF = new Float32Array(136), frameU = ubuf(544, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
 const instF = new Float32Array(INST_MAX * INST_F), instB = device.createBuffer({ size: instF.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const mVP = new Float32Array(16), mV = new Float32Array(16), mP = new Float32Array(16), mIVP = new Float32Array(16), mSun = new Float32Array(16), mTmp = new Float32Array(16);
 
@@ -162,7 +162,7 @@ const gGate6 = mPack(gateMesh6(TRACK_HW)), gLamp6 = mPack(lampMesh6());
 const gGate5 = mPack(gateMesh5()), gLamp5 = mPack(lampMesh5()); // style 5: segmented ring and light channels
 const gGate3 = mPack(gateMesh3(TRACK_HW)), gLamp3 = mPack(lampMesh3()); // style 3: bronze arch, bell lamps
 const gGate2 = mPack(gateMesh2(TRACK_HW)); // style 2: ice gate
-const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map((P) => mPack(P.ice ? iceMesh() : P.lava ? poolMesh(P.oil) : oilMesh(P.oil))), gSlow = PLANETS.map((P) => mPack(P.pool ? poolMesh(P.pool) : slowMesh(P.heap))), gItem = [oilMesh(), fixMesh(), ammoMesh(), boostMesh(), padMesh(), null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
+const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map((P) => mPack(P.ice ? iceMesh() : P.lava ? poolMesh(P.oil) : oilMesh(P.oil))), gSlow = PLANETS.map((P) => mPack(P.pool ? poolMesh(P.pool) : slowMesh(P.heap))), gItem = [oilMesh(), fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
 const pAsh = FX_ASH ? await (() => { const m = mod(ASH_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'ash');
   return RP({ label: 'ash', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })() : null;
@@ -324,6 +324,13 @@ function sceneDraw(cam, race, cars, lamps, time) {
   frameF.set([cam.ex, cam.ey, cam.ez, time, SUN[0], SUN[1], SUN[2], SH_N && !cam.shotsOnly ? 1 : 0, SUN_COL[0], SUN_COL[1], SUN_COL[2], 1 / max(SH_N, 1), 0.00055, 1, 0.7, lamps,
     tr.len, 0, 0, tr.hw], 48);
   { const PL = PLANETS[tr.planet]; frameF.set(PL.sun, 56); frameF.set(tr.marks, 68); frameF.set(PL.hor, 76); frameF.set(PL.zen, 80); frameF.set(PL.soil, 84); frameF[100] = roadStyle(tr.planet); frameF[103] = PL.night || 0; frameF[66] = PL.road === 5 ? (tr.lo ??= Math.min(...tr.pz)) - MOJAVE_DUST_DEPTH : 0; { const P = PANO[panoOn === tr.planet ? PV(panoOn) : -1]; frameF.set(P ? [P[11], P[0], P[1], panos[PV(panoOn)].split, P[2], P[3], P[4], P[5], ...(PANO_DEEP[PV(panoOn)] || [P[7], P[8], P[9]]).slice(0, 3), (PANO_DEEP[PV(panoOn)] || [])[3] ?? P[10]] : [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 88); if (P) frameF[60] *= P[6]; if (P && PLANETS[tr.planet].dust) frameF[60] = PLANETS[tr.planet].dust; const M = P && PANO_MIST[PV(panoOn)]; frameF[101] = M ? (tr.lo ??= Math.min(...tr.pz)) - M[0] : 0; frameF[102] = M ? M[1] : 0; } } // planet light, sky, land, jump paint
+  // Paint pads in road coordinates. The mesh runs from left (-1) to right (+1).
+  for (let a = 0, T = tr.items; a < T.length; a += ITEM_N) {
+    if (T[a] !== IT_PAD && T[a] !== IT_BACK || race.items?.[a / ITEM_N] > 0) continue;
+    if (frameF[65] >= 8) break;
+    const k = T[a + IT_TILE], side = T[a + IT_SIDE];
+    frameF.set([T[a + IT_SD], -side, T[a] === IT_BACK ? -1 : 1, 1 - tr.kap[k] * side], 104 + 4 * frameF[65]++);
+  }
   Q.writeBuffer(frameU, 0, frameF);
   postF[0] = 0.62; postF[1] = BLOOM_LV ? 0.35 : 0; postF[2] = time % 64; Q.writeBuffer(postU, 0, postF);
   // instances: bodies, 4 wheels per car, gate, 5 lamps
@@ -431,15 +438,16 @@ function sceneDraw(cam, race, cars, lamps, time) {
   // road items: oil pools, spinning bonuses
   const iItem = [k, k, k, k, k, k, k, k, k];
   { const T = race.track.items, S = race.items || [];
-    for (let kind = 0; kind < 8; kind++) { // kinds 5, 6: money, shells
-      // kind 4: flat pads, kind 7: heaps
-      iItem[kind] = k; const want = kind >= 6 ? IT_MONEY + kind - 6 : kind === 5 ? IT_SLOW : kind ? IT_FIX + kind - 1 : IT_OIL, flat = kind === 0 || kind === 4 || kind === 5;
+    for (let kind = 0; kind < 8; kind++) {
+      iItem[kind] = k;
+      if (kind === 4) continue; // pads are part of the road
+      const want = kind >= 6 ? IT_MONEY + kind - 6 : kind === 5 ? IT_SLOW : kind ? IT_FIX + kind - 1 : IT_OIL, flat = kind === 0 || kind === 5;
       for (let e = 0; e < S.length; e++) {
-        const a = e * ITEM_N, back = kind === 4 && T[a] === IT_BACK; if ((T[a] !== want && !back) || S[e] > 0) continue;
+        const a = e * ITEM_N; if (T[a] !== want || S[e] > 0) continue;
         const tl = T[a + IT_TILE]; let nx = T[a + IT_NX], ny = T[a + IT_NX + 1], nz = T[a + IT_NX + 2], pz = T[a + IT_X + 2];
-        if (flat) { const f = roadLie(race.track, tl, T[a + IT_X], T[a + IT_X + 1], kind === 4 ? 2.2 : 1.2); pz = max(pz, f[0]); nx = f[1]; ny = f[2]; nz = f[3]; } // on the drawn road
+        if (flat) { const f = roadLie(race.track, tl, T[a + IT_X], T[a + IT_X + 1], 1.2); pz = max(pz, f[0]); nx = f[1]; ny = f[2]; nz = f[3]; } // on the drawn road
         const l = hypot(-ny, nx, 1 + nz) || 1, ax = -ny / l, ay = nx / l, aw = (1 + nz) / l;
-        const sp = kind === 4 ? atan2(race.track.dy[tl], race.track.dx[tl]) + (back ? PI : 0) : kind && kind !== 5 ? time * 1.7 + e : e * 2.4, cs = cos(sp / 2), sn = sin(sp / 2), up = flat ? 0 : 0.8 + 0.08 * sin(time * 2.2 + e);
+        const sp = kind && kind !== 5 ? time * 1.7 + e : e * 2.4, cs = cos(sp / 2), sn = sin(sp / 2), up = flat ? 0 : 0.8 + 0.08 * sin(time * 2.2 + e);
         mat4Pose(instF, k * INST_F, T[a + IT_X] + nx * up, T[a + IT_X + 1] + ny * up, pz + nz * up, ax * cs + ay * sn, ay * cs - ax * sn, aw * sn, aw * cs);
         instF.set([1, 1, 1, 0], k * INST_F + 16); instPlain(k); k++;
       }

@@ -4,7 +4,7 @@ import { createNet, NET_V, LIMITS } from '../../server/net.mjs';
 import * as S from '../../server/sim.mjs';
 
 let bad = 0; const check = (ok, name, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); if (!ok) bad++; };
-const built = new Map(), trackOf = (p, seed) => { const k = p + ':' + seed; if (!built.has(k)) built.set(k, S.trackMake(seed, p)); return built.get(k); };
+const built = new Map(), trackOf = ({planet:p, seed, len, wid}) => { const k = [p, seed, len, wid].join(':'); if (!built.has(k)) built.set(k, S.trackMake(seed, p, 1, {len, wid})); return built.get(k); };
 const packet = (race, base, seq, b, s, n) => { const a = S.inputPack(seq, b, s, n), o = new Uint8Array(5 + a.length); o[0] = race & 255; new DataView(o.buffer).setUint32(1, base, true); o.set(a, 5); return o; };
 let T = 1000;
 const turn = () => new Promise((r) => setImmediate(r)), settle = async () => { for (let i = 0; i < 6; i++) await turn(); await new Promise((r) => setTimeout(r, 8)); for (let i = 0; i < 6; i++) await turn(); };
@@ -21,7 +21,7 @@ function setup(opts) {
     c.take = (t) => { const i = c.got.findIndex((m) => m.t === t); return i < 0 ? null : c.got.splice(i, 1)[0]; };
     c.wait = (t) => until(() => c.take(t), t);
     c.seat = () => c.room.seats.find((x) => x.id === c.hi.id);
-    c.go = async () => { c.send({ t: 'ready', on: true }); const m = await c.wait('load'); c.send({ t: 'loaded', try: m.try, track: trackOf(m.planet, m.seed).hash, sim: S.SIM_HASH }); c.start = await c.wait('start'); return c.start; };
+    c.go = async () => { c.send({ t: 'ready', on: true }); const m = await c.wait('load'); c.send({ t: 'loaded', try: m.try, track: trackOf(m).hash, sim: S.SIM_HASH }); c.start = await c.wait('start'); return c.start; };
     return c;
   }
   async function player(nick, token) { const c = client(keys.get(token)); await until(() => c.opened, 'open'); c.send({ t: 'hello', v: NET_V, nick, token }); await c.wait('hi'); return c; }
@@ -36,7 +36,7 @@ const o = setup(); await o.start();
   const a = await o.player('Racer 1'); a.send({ t: 'create' }); await o.until(() => a.room && a.room.code, 'room');
   const b = await o.player('Racer 2'); b.send({ t: 'join', code: a.room.code }); await o.until(() => a.room.seats.length === 2, 'two');
   a.send({ t: 'ready', on: true }); b.send({ t: 'ready', on: true });
-  for (const c of [a, b]) { const m = await c.wait('load'); c.send({ t: 'loaded', try: m.try, track: trackOf(m.planet, m.seed).hash, sim: S.SIM_HASH }); }
+  for (const c of [a, b]) { const m = await c.wait('load'); c.send({ t: 'loaded', try: m.try, track: trackOf(m).hash, sim: S.SIM_HASH }); }
   a.start = await a.wait('start'); b.start = await b.wait('start');
   await o.step(60); const token = b.hi.token; b.ws.close(); await o.until(() => b.closed && !a.room.seats[1].on, 'b lost'); await o.step(600);
   check(a.room.seats.length === 2 && a.room.seats[1].state === 'race' && a.room.paused === false, 'a racer who lost the connection keeps the car while the others race');

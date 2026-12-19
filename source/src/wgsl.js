@@ -7,7 +7,7 @@ struct Frame {
   sun: vec4f,     /* sun direction, w: 1 with shadow map */
   sunCol: vec4f,  /* sun light, w: shadow texel */
   fog: vec4f,     /* haze density per m, exposure, glow, start lights (0..5 red, 6 green) */
-  trk: vec4f,     /* lap length, reserved, dust reference height, road half width */
+  trk: vec4f,     /* lap length, pad count, dust reference height, road half width */
   jmp: array<vec4f, 2>, /* four jumps: rise start and lip, m from start */
   hor: vec4f, zen: vec4f, /* sky at horizon and zenith */
   soil: vec4f,    /* land tint */
@@ -15,6 +15,7 @@ struct Frame {
   pfog: vec4f,    /* abyss mist top colour, depth of its top under the road */
   pdeep: vec4f,   /* deep mist colour, max density per m */
   sty: vec4f,     /* x road style; y height where things under the road start to fade, z fade span m (0 off); w 1 at night */
+  pads: array<vec4f, 8>,
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var shT: texture_depth_2d;
@@ -604,7 +605,7 @@ fn roadForge(i: VO) -> vec4f {
   let c=lit(alb,n,v,.72+.18*slag-.11*wear,.22,shadow(i.wp,n),1.)*.72+glow;
   return vec4f(haze(c,i.wp),1.);
 }
-@fragment fn fs(i: VO) -> @location(0) vec4f {
+fn roadBase(i: VO) -> vec4f {
   if (F.sty.x > 5.5) { return roadForge(i); }
   if (F.sty.x > 4.5) { return roadOchre(i); }
   if (F.sty.x > 3.5) { return roadAsh(i); }
@@ -657,6 +658,35 @@ fn roadForge(i: VO) -> vec4f {
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.);
   return vec4f(haze(c, i.wp), 1.);
+}
+
+/* Fraction of a pixel covered by a stripe, including subpixel widths. */
+fn stripe(d: f32, halfWidth: f32, pixel: f32) -> f32 {
+  let r = pixel * .5;
+  return max(0., min(d + r, halfWidth) - max(d - r, -halfWidth)) / pixel;
+}
+@fragment fn fs(i: VO) -> @location(0) vec4f {
+  let base = roadBase(i);
+  let x = i.uvk.x * i.wm.x;
+  let px = max(.002, fwidth(x));
+  let ps = max(.002, fwidth(i.uvk.y));
+  for (var k = 0; k < i32(F.trk.y); k++) {
+    let pad = F.pads[k];
+    let ds = i.uvk.y - pad.x;
+    let u = (ds - round(ds / F.trk.x) * F.trk.x) * pad.z * pad.w;
+    let w = ps * pad.w;
+    if (abs(u) > 2.5 + w * .5) { continue; }
+    let y = abs(x - pad.y);
+    let plate = stripe(u, 2.5, w) * stripe(y, 1.5, px);
+    if (plate <= 0.) { continue; }
+    let d = u + .76 * y - .475;
+    let p = w + .76 * px;
+    let ink = stripe(y, 1.25, px) * (stripe(d + 1.35, .275, p) + stripe(d, .275, p) + stripe(d - 1.35, .275, p));
+    let dark = vec3f(.02, .022, .025) * (1. - .7 * F.sty.w);
+    let glow = vec3f(4., .28, .12);
+    return vec4f(mix(base.rgb, haze(dark, i.wp), plate) + (haze(glow, i.wp) - haze(dark, i.wp)) * min(ink, plate), 1.);
+  }
+  return base;
 }`;
 
 // ---- walls

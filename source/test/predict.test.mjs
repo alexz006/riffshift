@@ -26,7 +26,7 @@ async function run(rtt, jitter) {
     c.api.netOpen(`ws://127.0.0.1:${port}/`, nick, {
       hi: () => { if (clients[0] === c) c.api.netSay({ t: 'create' }); }, err: (e) => { throw new Error('server refused: ' + e); }, close: () => {},
       room: (m) => { c.room = m; if (m.phase === 'lobby' && !c.end && m.seats.length === 2 && !c.ready) { c.ready = true; c.api.netSay({ t: 'ready', on: true }); } },
-      load: (m) => S.trackMake(m.seed, m.planet),
+      load: (m) => S.trackMake(m.seed, m.planet, 1, m),
       start: (m, track) => { c.me = m.slot; c.bot = m.bots; c.race = S.raceMake({ track, cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(S.netDesc), bots: m.bots, grid: m.grid, money: false }); c.prev = new Float64Array(c.race.cars.length); return c.race; },
       event: (kind, slot, value) => c.events.push([kind, slot, value].join(':')), end: (m) => { c.end = m.result; }
     });

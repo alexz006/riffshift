@@ -72,7 +72,7 @@ function replayLast(rec) {
 function replayCut(rec) {
   const end = rec.race.tick, fin = rec.race.cars[C_FIN], start = fin - REPLAY_SPAN; let score = 0, knocks = 0, top = null;
   for (const m of rec.moments) {
-    if (m.tick < start + (m.points > 0 ? REPLAY_EDGE : 0) || m.kind === 'knockout' && ++knocks > 2) continue;
+    if (m.tick > fin || m.tick < start + (m.points > 0 ? REPLAY_EDGE : 0) || m.kind === 'knockout' && ++knocks > 2) continue;
     score += m.points; if (m.points > 0 && (!top || m.points > top.points)) top = m;
   }
   const frames = rec.ring.filter((f) => f.tick >= start && f.tick <= end).sort((a, b) => a.tick - b.tick), join = (k, T) => { const n = frames[0][k].length, out = new T(n * frames.length); frames.forEach((f, i) => out.set(f[k], i * n)); return out; };

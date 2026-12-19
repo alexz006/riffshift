@@ -1,10 +1,11 @@
 // Lobby rules on a controlled clock: room settings, the list, Quick Race, cars, idle players, the race queue.
 import { riders, as } from './riders.mjs';
 import { createNet, NET_V, LIMITS, STANDARD } from '../../server/net.mjs';
+import { circuitCache } from '../../server/circuits.mjs';
 import * as S from '../../server/sim.mjs';
 
 let bad = 0; const check = (ok, name, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); if (!ok) bad++; };
-const built = new Map(), trackOf = (p, seed) => { const k = p + ':' + seed; if (!built.has(k)) built.set(k, S.trackMake(seed, p)); return built.get(k); };
+const built = new Map(), trackOf = ({planet:p, seed, len, wid}) => { const k = [p, seed, len, wid].join(':'); if (!built.has(k)) built.set(k, S.trackMake(seed, p, 1, {len, wid})); return built.get(k); };
 let T = 1000;
 const turn = () => new Promise((r) => setImmediate(r)), settle = async () => { for (let i = 0; i < 6; i++) await turn(); await new Promise((r) => setTimeout(r, 8)); for (let i = 0; i < 6; i++) await turn(); };
 function setup(opts) {
@@ -19,7 +20,7 @@ function setup(opts) {
     c.wait = (t) => until(() => c.take(t), nick + ' ' + t);
     c.seat = () => c.room.seats.find((x) => x.id === c.hi.id);
     c.in = (code) => until(() => c.room && c.room.code === code, nick + ' in ' + code);
-    c.loaded = (m) => c.send({ t: 'loaded', try: m.try, track: trackOf(m.planet, m.seed).hash, sim: S.SIM_HASH });
+    c.loaded = (m) => c.send({ t: 'loaded', try: m.try, track: trackOf(m).hash, sim: S.SIM_HASH });
     await until(() => ws.readyState === 1, 'open'); c.send({ t: 'hello', v: NET_V, nick }); await c.wait('hi'); return c;
   }
   async function party(n, set) { const P = []; for (let i = 0; i < n; i++) { const c = await player('Racer ' + (i + 1)); c.send(i ? { t: 'join', code: P[0].room.code } : { t: 'create', ...set }); await until(() => c.room && c.room.code, 'room'); P.push(c); } await until(() => P.every((c) => c.room.seats.length === n), 'seats'); return P; }
@@ -55,10 +56,10 @@ const o = setup(); await o.start();
 // ---- settings
 {
   const a = await o.player('Maker'), errs = [];
-  for (const set of [{ bots: -2 }, { bots: 8 }, { bots: 1.5 }, { bots: false }, { laps: 2 }, { laps: '3' }, { players: 9 }, { players: 1 }, { players: 2.5 }, { planet: 6 }, { planet: -2 }, { level: 3 }, { level: -1 }, { open: 'yes' }, { open: 1 }]) { a.send({ t: 'create', ...set }); errs.push((await a.wait('err')).code); }
+  for (const set of [{ len:-3 }, { len:4 }, { len:1.5 }, { wid:-3 }, { wid:3 }, { wid:'1' }, { bots: -2 }, { bots: 8 }, { bots: 1.5 }, { bots: false }, { laps: 2 }, { laps: '3' }, { players: 9 }, { players: 1 }, { players: 2.5 }, { planet: 6 }, { planet: -2 }, { level: 3 }, { level: -1 }, { open: 'yes' }, { open: 1 }]) { a.send({ t: 'create', ...set }); errs.push((await a.wait('err')).code); }
   check(errs.every((e) => e === 'set') && o.net.stats().rooms === 0, 'settings outside the list make no room', `${errs.length} kinds`);
   a.send({ t: 'create', open: true, planet: 4, laps: 5, players: 3, level: 2, seed: 1, cars: 99, botRules: {} }); await o.until(() => a.room && a.room.code, 'room');
-  check(JSON.stringify(a.room.set) === JSON.stringify({ open: true, planet: 4, laps: 5, players: 3, level: 2, bots: -1 }) && a.room.planet === 4 && a.room.seed === 735398854 && !a.room.quick, 'a room takes the listed settings; the server names the circuit', `seed ${a.room.seed}`);
+  check(JSON.stringify(a.room.set) === JSON.stringify({ ...S.TRACK_DEFAULT, open: true, planet: 4, laps: 5, players: 3, level: 2, bots: -1 }) && a.room.planet === 4 && a.room.seed === 735398854 && !a.room.quick, 'a room takes the listed settings; the server names the circuit', `seed ${a.room.seed}`);
   const b = await o.player('Guest'); b.send({ t: 'join', code: a.room.code }); await b.in(a.room.code);
   b.send({ t: 'set', laps: 1 }); const guest = (await b.wait('err')).code;
   b.send({ t: 'ready', on: true }); await o.until(() => a.room.left === LIMITS.ready, 'minute'); a.send({ t: 'set', laps: 1 }); const locked = (await a.wait('err')).code;
@@ -85,6 +86,25 @@ const o = setup(); await o.start();
   }
   await o.done([a, b, c]);
 }
+// Custom circuit: both players must receive and build the same profile.
+{
+  const P = await o.party(2, {planet: 5, len: 3, wid: -2});
+  check(P.every(c => c.room.set.len === 3 && c.room.set.wid === -2), 'room carries both track choices');
+  P[0].send({t:'set', len:1, wid:0});
+  await o.until(() => P.every(c => c.room.set.len === 1 && c.room.set.wid === 0), 'profile change');
+  for (const c of P) c.send({t:'ready', on:true});
+  for (const c of P) {
+    const m = await c.wait('load');
+    check(m.len === 1 && m.wid === 0 && m.planet === 5, 'load uses the new track settings');
+    c.loaded(m);
+  }
+  for (const c of P) {
+    const m = await c.wait('start');
+    check(m.len === 1 && m.wid === 0, 'start confirms the room profile');
+    c.send({t:'leave'});
+  }
+  await o.done(P);
+}
 // ---- 3 of 8, 4 of 8, the last seat
 {
   const P = await o.party(8);
@@ -102,9 +122,9 @@ const o = setup(); await o.start();
 {
   const priv = await o.player('Private'); priv.send({ t: 'create' }); await o.until(() => priv.room, 'private');
   const pub = await o.player('Public'); pub.send({ t: 'create', open: true, laps: 1, planet: 4 }); await o.until(() => pub.room, 'public');
-  const q1 = await o.player('Quick 1'); q1.send({ t: 'quick' }); await o.until(() => q1.room, 'quick room'); q1.send({ t: 'rooms' }); const list = (await q1.wait('rooms')).list;
+  const q1 = await o.player('Quick 1'); q1.send({ t: 'quick', len:3, wid:-2 }); await o.until(() => q1.room, 'quick room'); q1.send({ t: 'rooms' }); const list = (await q1.wait('rooms')).list;
   check(list.length === 2 && list.every((r) => r.code !== priv.room.code) && list.find((r) => r.code === pub.room.code).laps === 1 && list.find((r) => r.code === q1.room.code).quick && list.every((r) => r.phase === 'lobby' && r.people === 1 && r.players === STANDARD.players), 'the list shows open rooms only, with their settings and people');
-  check(q1.room.quick && q1.room.set.open && q1.room.set.laps === STANDARD.laps && q1.room.set.level === STANDARD.level, 'Quick Race without rooms opens a standard public room');
+  check(q1.room.set.len === -2 && q1.room.set.wid === 2 && q1.room.quick && q1.room.set.open && q1.room.set.laps === STANDARD.laps && q1.room.set.level === STANDARD.level, 'Quick Race without rooms opens a standard public room');
   const q2 = await o.player('Quick 2'); q2.send({ t: 'quick' }); await q2.in(q1.room.code);
   check(q2.room.seats.length === 2, 'the next Quick Race joins that lobby, not the custom public room');
   q2.send({ t: 'leave' }); await o.until(() => q1.room.seats.length === 1, 'q2 left');
@@ -211,5 +231,59 @@ o.net.close();
   check(closed && good.ws.readyState === 1 && o.net.stats().conns === 1, 'a connection without a pong is closed, one that answers stays');
   check(told === 'version' && shut, 'a connection of another protocol version is told so and closed at the next round', told);
   o.net.close();
+}
+// A slow room can time out while its worker is busy. A later result must
+// not start the old race or prevent a new attempt on the same connection.
+{
+  const o = setup({tracks:[[5,31337]]}); await o.start();
+  const [runner] = await o.party(1, {});
+  runner.send({t:'ready', on:true});
+  runner.loaded(await runner.wait('load'));
+  await runner.wait('start');
+  const [host] = await o.party(1, {len:3, wid:-2});
+  const pause = async () => {
+    host.send({t:'ready', on:true});
+    await o.until(() => host.room.phase === 'load', 'custom race loading');
+  };
+  await pause();
+  T += LIMITS.load + 1;
+  await o.until(() => host.room.note === 'load', 'room returned after load timeout');
+  host.got.length = 0;
+  host.send({t:'set', len:-1, wid:1});
+  await o.until(() => host.room.set.len === -1, 'new profile after timeout');
+  o.net.load();
+  let last = performance.now(), worst = 0;
+  await pause();
+  const m = await o.until(() => {
+    const now = performance.now();
+    worst = Math.max(worst, now - last);
+    T += now - last; last = now;
+    return host.take('load');
+  }, 'custom circuit');
+  check(m.try === 2 && m.len === -1 && runner.room.phase === 'race', 'only the live attempt loads while another race runs', 'longest pump interval ' + worst.toFixed(1) + ' ms');
+  host.loaded(m);
+  await host.wait('start');
+  await o.done([runner, host]); o.net.close();
+}
+// Compare the worker and the client's simulation for every network circuit.
+{
+  const cache = circuitCache(2, LIMITS.load);
+  try {
+    const first = await cache.get({planet:0, seed:20261207}, S.TRACK_DEFAULT);
+    const race = S.raceMake({track:first, cars:1});
+    let matches = true;
+    for (let planet = 0; planet < S.PLANETS.length; planet++) for (const seed of [20261207, 977, 31337]) {
+      for (const settings of [S.TRACK_DEFAULT, {len:0, wid:0}, {len:3, wid:-2}]) {
+        const tr = await cache.get({planet, seed}, settings);
+        if (tr.hash !== S.trackMake(seed, planet, 1, settings).hash) matches = false;
+      }
+    }
+    check(matches && cache.size === 32, 'all 54 circuit hashes match and the cache stays bounded');
+    S.raceStep(race, [0], [0]);
+    check(race.track === first && first !== await cache.get({planet:0, seed:20261207}, S.TRACK_DEFAULT), 'eviction keeps the active circuit usable');
+    const pick = {planet: 5, seed: 31337}, settings = {len:-1, wid:1};
+    const [a, b] = await Promise.all([cache.get(pick, settings), cache.get(pick, settings)]);
+    check(a === b && b === await cache.get(pick, settings), 'rooms share a pending build and its cached result');
+  } finally { cache.close(); }
 }
 console.log(bad ? bad + ' FAILED' : 'lobby: all passed'); process.exit(bad ? 1 : 0);

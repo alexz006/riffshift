@@ -240,13 +240,14 @@ for (const seed of [20261207, 19839, 977]) for (let p = 0; p <= last; p++) {
     if (p >= 2) assert(count(b, sim.IT_OIL) > 0);
     if (p >= 3) assert(count(b, sim.IT_MINE) > 0);
   } else {
-    assert.deepEqual(b.jumps.map(j => j[0]), [3]);
-    assert.deepEqual(a.jumps.map(j => j[0]), [3, 3]);
+    const gaps = tr => tr.jumps.filter(([kind]) => kind === 3);
+    assert.equal(gaps(b).length, 1);
+    assert.equal(gaps(a).length, 2);
     for (const tr of [b, a]) {
       assert(count(tr, sim.IT_BACK) > 0 && count(tr, sim.IT_OIL) > 0);
-      assert.equal(tr.gap.filter(g => g === 7).length, tr.jumps.length * tr.hole);
+      assert.equal(tr.gap.filter(g => g === 7).length, gaps(tr).length * tr.hole);
       const start = tr.jumps[0][1], run = sim.stageOf(p).gapRun;
-      for (const [, at] of tr.jumps) assert.equal(tr.back[at], (start - run + tr.n) % tr.n);
+      for (const [, at] of gaps(tr)) assert.equal(tr.back[at], (start - run + tr.n) % tr.n);
     }
   }
 }

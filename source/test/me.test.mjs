@@ -11,7 +11,7 @@ import { pointsOf } from '../../server/score.mjs';
 import * as S from '../../server/sim.mjs';
 
 let bad = 0; const check = (ok, name, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); if (!ok) bad++; };
-const dir = mkdtempSync(path.join(os.tmpdir(), 'riders-')), file = path.join(dir, 'riders.db'), track = S.trackMake(977, 0), MUSTANG = S.CAR_TYPES.findIndex((c) => c.id === 'mustang');
+const dir = mkdtempSync(path.join(os.tmpdir(), 'riders-')), file = path.join(dir, 'riders.db'), track = S.trackMake(977, 0, 1, S.TRACK_DEFAULT), MUSTANG = S.CAR_TYPES.findIndex((c) => c.id === 'mustang');
 let T = 1000; const turn = () => new Promise((r) => setImmediate(r)), ORIGIN = 'https://game.example';
 let db = await openDb(file), net, port, me, failing = false, gate = null;
 // the book with a switch that breaks it

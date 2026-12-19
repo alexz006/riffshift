@@ -14,7 +14,7 @@ if (process.argv[2] === 'server') {
 } else {
   const [rooms, racers, waiters, secs, laps] = [2, 3, 4, 5, 6].map((i) => +process.argv[i] || 0), child = fork(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), ['server']);
   const port = await new Promise((ok) => child.once('message', (m) => ok(m.port))), hashes = new Map(), all = [], reports = [];
-  const hash = (m) => { const k = m.planet + ':' + m.seed; if (!hashes.has(k)) hashes.set(k, S.trackMake(m.seed, m.planet).hash); return hashes.get(k); };
+  const hash = (m) => { const k = [m.planet, m.seed, m.len, m.wid].join(':'); if (!hashes.has(k)) hashes.set(k, S.trackMake(m.seed, m.planet, 1, m).hash); return hashes.get(k); };
   child.on('message', (m) => { if (m.stats) reports.push(m); });
   // a player: joins, gets ready, confirms the track, sends input, counts messages
   function player(room, i) {

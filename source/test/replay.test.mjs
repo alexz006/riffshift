@@ -15,6 +15,8 @@ function drive(p, seed, { skill = 2, quit = 0, after = 130, place = -1 } = {}) {
   const r = S.raceMake({ track, cars: 6, laps: 2, seed, level: skill, desc, bots: [0, 1, 1, 1, 1, 1], grid: [5, 0, 1, 2, 3, 4], money: true }), B = new Uint8Array(6), T = new Int8Array(6), o = [0, 0], prev = r.cars.slice();
   let ms = 0, top = 0, booms = [], clips = [], line = null, left = after; R.replayStart(r, setup);
   while (r.tick < 60 * 500 && !(quit && r.tick >= quit) && (r.cars[S.C_FIN] < 0 || left-- > 0)) {
+    // A mine left behind can wreck an opponent during the recorded tail.
+    if (r.cars[S.C_FIN] >= 0 && r.tick === r.cars[S.C_FIN] + 1) r.onWreck(0, 1);
     prev.set(r.cars); for (let i = 0; i < 6; i++) { S.botKeys(r, i, o); B[i] = o[0]; T[i] = o[1]; }
     S.raceStep(r, B, T); if (R.on()) { const a = performance.now(); R.replayTick(prev); const d = performance.now() - a; ms += d; top = Math.max(top, d); }
     if (r.tick >= RACE_COUNT) S.raceEvents(r, prev, -1, (e, i) => { if (e === S.EV_SHOT_BOOM || e === S.EV_MINE_BOOM) booms.push([r.tick, e, i].join()); });
@@ -35,6 +37,8 @@ for (let p = 0; p < S.PLANETS.length; p++) for (const seed of [11, 4242]) {
   assert(clip.events.some((e) => e[0] === fin && e[1] === S.EV_FINISH && e[2] === 0));
   for (let k = 1; k < n; k++) assert(clip.ticks[k] > clip.ticks[k - 1] && clip.ticks[k] - clip.ticks[k - 1] <= 3);
   assert(clip.moment >= clip.start && clip.moment <= fin);
+  assert.equal(clip.score, first.score);
+  assert.equal(clip.moment, first.moment);
   // Every blast of the window is in the list, at its own step.
   const want = booms.filter((b) => +b.split(',')[0] > clip.start && +b.split(',')[0] <= clip.end);
   assert.deepEqual([...clip.events].filter((e) => e[1] === S.EV_SHOT_BOOM || e[1] === S.EV_MINE_BOOM).map((e) => e.slice(0, 3).join()), want);

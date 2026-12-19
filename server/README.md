@@ -71,8 +71,8 @@ A packet contains 1 to 8 ticks. The client includes the latest ticks that the se
 | `hi` | `v`, `id`, `nick`, `token`, `sim` | The server made the session or gave it again. |
 | `err` | `code` | `version`, `nick`, `code`, `full`, `state` |
 | `room` | `code`, `phase`, `try`, `left`, `seats`, `note` | The state of the room. `code: null` shows that the player is not in a room. |
-| `load` | `try`, `planet`, `seed` | Build the track and answer `loaded` in 20 s. |
-| `start` | `try`, `run`, `planet`, `seed`, `race`, `laps`, `level`, `types`, `bots`, `grid`, `slot`, `names` | The server made the race. The fields are the `raceMake` parameters and the slot of the player. `run` (1 to 255) is the number of the race of this player in the session. It identifies the snapshots and the input. |
+| `load` | `try`, `planet`, `seed`, `len`, `wid` | Build the track and answer `loaded` in 20 s. |
+| `start` | `try`, `run`, `planet`, `seed`, `len`, `wid`, `race`, `laps`, `level`, `types`, `bots`, `grid`, `slot`, `names` | The server made the race. The fields are the `raceMake` parameters and the slot of the player. `run` (1 to 255) is the number of the race of this player in the session. It identifies the snapshots and the input. |
 | `end` | `try`, `result` | The result in the finish sequence: `slot`, `time` (-1 if there is no finish), `bot`, `nick`. |
 | `pong` | `n` | The answer to `ping`. |
 
@@ -115,6 +115,8 @@ The events are final. They are: a wrecked car, a lap and a finish (`EV_WRECK`, `
 
 ## Room rules
 
+- In protocol version 5, `len` is an integer from −2 to 3 representing 0% to +50% in steps of 10% of the default lap (80% of the original circuit). `wid` is an integer from −2 to 2 in steps of 2 m from a 16 m road. Quick Race and new rooms default to `len=-2` and `wid=2`. Clients use the room settings for the preview and the server's load message for the race.
+- The server prepares default circuits at startup. A worker builds custom circuits when the race enters the load phase. Up to 32 custom circuits are cached.
 - Quick Race has a maximum of eight players and three laps. Veteran bots fill the free places.
 - In all network races, the cars of the players and the bots have all upgrades: level III parts and all charges (`netDesc`). The Stallion has a fixed configuration.
 - When all players are ready, the load starts immediately.
@@ -134,7 +136,7 @@ The events are final. They are: a wrecked car, a lap and a finish (`EV_WRECK`, `
 
 | Message | Meaning |
 |---|---|
-| `create {open?, planet?, laps?, players?, level?, bots?}` | `planet`: -1 (random) to 5. `laps`: 1, 3, 5 or 8. `players`: 2 to 8 places for persons. `level`: 0 to 2. `bots`: -1 (Auto, the default, fills the race to eight cars), 0 (Off) or 1 to 7 bots in the free places. |
+| `create {open?, planet?, laps?, players?, level?, bots?, len?, wid?}` | `planet`: -1 (random) to 5. `laps`: 1, 3, 5 or 8. `players`: 2 to 8 places for persons. `level`: 0 to 2. `bots`: -1 (Auto, the default, fills the race to eight cars), 0 (Off) or 1 to 7 bots in the free places. |
 | `set {...the same fields}` | The player who made the room changes it in the lobby before the minute starts. The server removes the ready mark of all players. |
 | `quick {own?, leave?}` | Quick Race: the open standard lobby that has the most players. `own: true` makes a room for this player with bots. |
 | `rooms` | The list of open rooms. |

@@ -66,7 +66,7 @@ function pilotKeys(race, ci, out, lanes) {
       }
       // Leave room to land before turning, airborne gravity is twice G_ACC.
       const next = (m + 1) % n, rise = tr.pz[next] - tr.pz[m];
-      if (rise > 0.15 * tr.dl[m] && tr.pz[next] > tr.pz[(next + 1) % n]) {
+      if (rise > 0.15 * tr.dl[m] && tr.pz[next] >= tr.pz[(next + 1) % n]) {
         const run = JUMP_LAND * TRACK_DS, slope = rise / tr.dl[m];
         const drop = tr.pz[next] - tr.pz[(next + JUMP_LAND) % n];
         target2 = min(target2, G_ACC * (1 + car.airGravity) * 0.5 * run * run / (slope * run + max(0, drop)));

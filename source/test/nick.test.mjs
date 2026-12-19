@@ -15,7 +15,7 @@ function page(old) {
     campShow: (s) => { p.path.push(s); ctx.campScr = s; }, campDraw() {}, $: () => ({ addEventListener: (k, f) => { p.input = f; }, querySelector: () => null, parentNode: { style: {} } }), setInterval() {}, setTimeout() {}, demo: false, console };
   ctx.MUSTANG = S.CAR_TYPES.findIndex((c) => c.id === 'mustang'); ctx.fetch = async () => ({ ok: true, status: 200, json: async () => ({ earned: 0, coded: false, tag: 'a' }) }); ctx.navigator = { locks: { request: async (n, f) => f() } }; ctx.BroadcastChannel = class { postMessage() {} }; ctx.AbortSignal = AbortSignal;
   p.draws = 0; ctx.campDraw = () => { p.draws++; };
-  p.a = runInNewContext((old ? read('../src/net.js').replace(/const NET_V = [0-9]+,/, 'const NET_V = 1,') : read('../src/net.js')) + '\n' + read('../src/rider.js') + '\n' + read('../src/netmenu.js') + "\nfunction netPlay(u, n, h) { netOpen(u, n, { ...h, load: () => trackMake(977, 0) }); }\n;({ act: mpAct, room: () => mpRoom, msg: () => mpMsg, me: () => mpMine(), net: () => net, rider: () => rider, busy: () => riderBusy, code: () => riderCode, down: (c) => netDown(net, c) })", ctx); p.ctx = ctx;
+  p.a = runInNewContext((old ? read('../src/net.js').replace(/const NET_V = [0-9]+,/, 'const NET_V = 1,') : read('../src/net.js')) + '\n' + read('../src/rider.js') + '\n' + read('../src/netmenu.js') + "\nfunction netPlay(u, n, h) { netOpen(u, n, { ...h, load: m => trackMake(m.seed, m.planet, 1, m) }); }\n;({ act: mpAct, room: () => mpRoom, msg: () => mpMsg, me: () => mpMine(), net: () => net, rider: () => rider, busy: () => riderBusy, code: () => riderCode, down: (c) => netDown(net, c) })", ctx); p.ctx = ctx;
   p.type = (v) => p.input({ target: { id: 'mpn', value: v } });
   return p;
 }
@@ -55,14 +55,16 @@ try {
   // Real lobby and race preview with a stub renderer and menu plumbing.
   const main = read('../src/main.js');
   const view = { ...S, demo: true, optDriver: 0, optLevel: 0, optCar: 4, optPaint: 3, skyRound: 1, track: null, net: {}, mpRoom: one.a.room(),
-    mpMine: () => view.mpRoom.seats[0], trackOf: seed => S.trackMake(seed, view.optPlanet), builds: 0, sceneTrack: () => view.builds++,
+    mpMine: () => view.mpRoom.seats[0], trackOffsets: { len: 2, wid: -1 }, builds: 0, sceneTrack: () => view.builds++,
     netBackdrop: { planet: 0, seed: 977 }, netLoads: 0, ld: {}, $: () => view.ld, requestAnimationFrame: cb => view.frame = cb, setTimeout,
     heldMark() {}, voiceNew() {}, menuShow() {}, campShow() {} };
   view.mpRoom = { ...view.mpRoom, seats: [{ car: 2, paint: 1 }] };
-  const preview = runInNewContext(main.slice(main.indexOf('function netWait('), main.indexOf('function netStart(')) +
+  const preview = runInNewContext(main.slice(main.indexOf('const tracks ='), main.indexOf('// swap a car')) +
+    main.slice(main.indexOf('function netWait('), main.indexOf('function netStart(')) +
     main.slice(main.indexOf('async function netMenu('), main.indexOf('// ui: err')) + '\n;({netWait,netMenu,netPreview})', view);
   preview.netWait(view.mpRoom, view.mpMine());
   const first = view.race;
+  check(first.track.hash === S.trackMake(977, 0, 1, S.TRACK_DEFAULT).hash, 'local sliders do not affect the lobby track');
   check(first.n === 1 && first.track.seed === 977 && first.track.planet === 0 && first.desc[0].type === 2 && first.paint[0] === 1 && view.optCar === 4, 'Quick Race shows the assigned car and circuit without losing the preference');
   preview.netWait(view.mpRoom, { car: 2, paint: 5 });
   check(view.builds === 1 && view.race === first && first.paint[0] === 5, 'colour and repeated room updates reuse the circuit');
@@ -77,6 +79,7 @@ try {
   view.frame(); await leaving;
   check(view.ld.className === '' && view.builds === 3, 'Leave hides the loader after the rebuild');
   check(view.track.planet === 0 && view.track.seed === 977 && view.optCar === 4 && !view.netBackdrop, 'leaving restores the menu circuit and keeps the preferred car');
+  check(view.track.hash === S.trackMake(977, 0, 1, view.trackOffsets).hash && view.track !== first.track, 'leaving restores tuned track for the same seed');
   Object.assign(view, { netHome: 0, mpOn: () => true, campScr: 'mproom' });
   for (const seat of [0, 1]) {
     view.mpRoom = { quick: false, phase: 'lobby', planet: 4, seed: 735398854, seats: [{ car: 3, paint: 2 }, { car: 4, paint: 1 }] };

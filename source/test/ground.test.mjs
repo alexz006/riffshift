@@ -66,7 +66,8 @@ for (const seed of [20261207, 7, 1234]) {
 {
   const track = S.trackMake(2442, 3), first = track.isl.findIndex(h => h > 0), last = track.isl.lastIndexOf(S.ISLE_HW);
   check('island has full width through both ends', first >= 0 && last > first &&
-    track.isl.slice(first, last + 1).every(h => h === S.ISLE_HW));
+    track.isl[first] === S.ISLE_HW && track.isl[last] === S.ISLE_HW &&
+    track.isl.slice(first, last + 1).every(h => h >= S.ISLE_HW) && Math.max(...track.isl) > 4);
   for (const dir of [1, -1]) {
     const i = dir > 0 ? first : last, dx = dir * track.mx[i], dy = dir * track.my[i];
     for (let type=0; type<S.CAR_TYPES.length; type++) {

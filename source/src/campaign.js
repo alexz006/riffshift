@@ -251,7 +251,7 @@ function botSliders() {
     cBtn('resetBots', 'Reset to 0%', '', false, 'margin-left:auto;font-size:21px;min-height:34px;padding:6px 14px 3px') + '</div>' +
     Object.entries(botFields).map(([key, [title, left, right]]) =>
       `<label><span>${title}</span><small>${left}</small><input type=range aria-label="${title}" min=-${botRange} max=${botRange} step=0.5 value="${botOffsets[key]}" data-bot="${key}"><small>${right}</small><output>${botPercent(botOffsets[key])}</output></label>`
-    ).join('') + '<div class=d>0% keeps the selected difficulty.</div></div>';
+    ).join('') + '<div class=d>0% keeps the selected difficulty. Multiplayer uses room settings.</div></div>';
 }
 // ---- screens: 1280x720 stage, scaled and centred
 const money = (v) => '$ ' + String(round(v)).replace(/\B(?=(\d{3})+$)/g, ' ');
@@ -424,12 +424,73 @@ const CREDITS = [
   ['Nano Banana 3', 'Landscapes'],
   ['Fable 5.2 and GPT-6.3 Astra', 'Code'],
 ];
-const OPT_TABS = { detail: 'Detail', sound: 'Sound', bots: 'Bot tuning', keys: 'Controls' };
+const trackFields = { len: ['Lap length', 'Shorter', 'Longer', 3], wid: ['Road width', 'Narrower', 'Wider', 2] };
+const trackOffsets = {};
+for (const k of Object.keys(trackFields))
+  trackOffsets[k] = clamp(+kept('scrapTrack_' + k, TRACK_DEFAULT[k]) | 0, -2, trackFields[k][3]);
+function trackLengthLabel(slot) {
+  const percent = (slot - TRACK_DEFAULT.len) * 10;
+  return percent ? '+' + percent + '%' : '0%';
+}
+function trackValue(k) {
+  const v = trackOffsets[k];
+  return k === 'len' ? trackLengthLabel(v) : (2 * (TRACK_HW + v)) + ' m';
+}
+function trackSliders() {
+  return '<div class="p col botTune" style="gap:14px"><div class=r style="align-items:center"><div class=k>Tracks</div><span class=d>Single race &amp; campaign only</span>' +
+    cBtn('resetTracks', 'Reset', '', false, 'margin-left:auto;font-size:21px;min-height:34px;padding:6px 14px 3px') + '</div>' +
+    Object.entries(trackFields).map(([k, [title, left, right, limit]]) =>
+      `<label><span>${title}</span><small>${left}</small><input type=range aria-label="${title}" min="-2" max="${limit}" step=1 value="${trackOffsets[k]}" aria-valuetext="${trackValue(k)}" data-track="${k}"><small>${right}</small><output>${trackValue(k)}</output></label>`
+    ).join('') + '<div id="trackCompare" aria-live="polite"></div>' +
+    '<div class=d>Changes apply from the next race. Multiplayer uses room settings.</div></div>';
+}
+let previewTimer;
+function compareTracks() {
+  clearTimeout(previewTimer);
+  const box = $('trackCompare');
+  if (!box || !track) return;
+  box.style.opacity = '.55';
+  if (!box.firstChild) box.textContent = 'Building preview…';
+  previewTimer = setTimeout(() => {
+    if (!box.isConnected) return;
+    const seed = track.seed, division = campOn ? camp.ps[camp.planet] : 1;
+    const laps = [trackOf(seed, division, TRACK_DEFAULT), trackOf(seed, division)];
+    const fits = laps.map(t => mapFit(t, 260)), scale = min(fits[0].k, fits[1].k);
+    box.innerHTML = '<div class="d" style="margin-bottom:8px">' + PLANETS[optPlanet].name + ' · Same scale</div><div style="display:flex;gap:12px">' +
+      laps.map((t, i) => {
+        const color = i ? '#ffd23f' : '#b9c0e8';
+        const width = 2 * (TRACK_HW + (t.tuning?.wid || 0));
+        const narrow = Math.min(...t.w) * 2, wide = Math.max(...t.w) * 2;
+        const span = round(narrow * 10) === round(wide * 10) ? round(narrow) : +(narrow.toFixed(1)) + '–' + +(wide.toFixed(1));
+        return `<div style="flex:1;background:#090e22;border-top:2px solid ${color};padding:10px">
+          <div class=r style="justify-content:space-between;color:${color}"><b>${i ? 'Your settings' : 'Default'}</b><b>${round(t.len)} m</b></div>
+          <canvas width="620" height="260" style="display:block;width:100%;height:130px;object-fit:contain"></canvas>
+          <div class=d>Road ${width} m · Range ${span} m</div>
+          <div style="background:#28304a;height:5px;margin-top:5px"><div style="height:100%;width:${5 * width}%;background:${color}"></div></div></div>`;
+      }).join('') + '</div>';
+    box.querySelectorAll('canvas').forEach((canvas, i) => {
+      const t = laps[i], f = fits[i], g = canvas.getContext('2d');
+      g.translate(310, 130);
+      g.scale(scale / f.k, scale / f.k);
+      g.translate(-130, -130);
+      g.strokeStyle = i ? '#ffd23f' : '#b9c0e8';
+      g.lineWidth = max(3, 2 * (TRACK_HW + (t.tuning?.wid || 0)) * f.k);
+      g.lineJoin = 'round';
+      g.stroke(f.path);
+      g.translate(f.x + t.px[0] * f.k, f.y - t.py[0] * f.k);
+      g.rotate(-atan2(t.dy[0], t.dx[0]));
+      g.fillStyle = '#ff633e';
+      g.fillRect(-3, -9, 6, 18);
+    });
+    box.style.opacity = '1';
+  }, 180);
+}
+const OPT_TABS = { detail: 'Detail', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
 const optTabs = (st) => Object.entries(OPT_TABS).map(([id, t]) => cBtn('otab:' + id, t, id === optTab ? 'on' : '', false, st)).join('');
 function optBody() {
   const lv = +kept('scrapLv', LV), up = kept('scrapUp', '0'), V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
   const box = (inner) => '<div class="p col" style="width:520px;gap:12px">' + inner + '</div>';
-  return optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
+  return optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
      `<div class=k>Sound</div><div class=r style="gap:6px">${cBtn('snd:1', 'On', optSound ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')}${cBtn('snd:0', 'Off', optSound ? '' : 'on', false, 'flex:1;font-size:22px;min-height:42px')}</div>` +
      V.map((q) => `<label class=r style="align-items:center"><span style="width:80px">${q[1]}</span><input type=range min=0 max=100 value="${round(optVol[q[0]] * 100)}" data-v="${q[0]}" style="flex:1;accent-color:#ffd23f"></label>`).join('')) : box('<div class=k>Detail</div>' +
      `<div class=r style="gap:6px">${[[2, 'Low'], [1, 'Medium'], [0, 'High']].map((q) => cBtn('lvd:' + q[0], q[1], q[0] === lv ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')).join('')}</div>` +
@@ -503,7 +564,7 @@ function campDraw() {
         '<div class=col style="flex:1;align-items:center;gap:10px;justify-content:flex-end">' + (has ? `<div class="p q" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px">${carStats(camp.car, camp.up)}` +
           (`<div style="grid-column:1 / -1;display:flex;justify-content:space-between"><span>Gun ${cPips(ch.gun / sh.gun[1], sh.gun[2] / sh.gun[1], '#ff8a5c')}</span><span>Mines ${cPips(ch.mine, CHARGE_MAX, '#ffd166')}</span><span>Boost ${cPips(ch.boost, CHARGE_MAX, '#9fd8ff')}</span></div></div>`) : '<div class="p sel"><b>Buy a car in the garage first</b></div>') + '</div>' +
         `<div class="p col" style="width:250px;gap:8px;align-items:center;border-color:#ff8a5c"><div class=k style="color:#ff8a5c;align-self:flex-start">Planet boss</div>${cFace(BOSSES[p], 88)}<div class=h style="font-size:26px">${DRIVERS[BOSSES[p]].name}</div>${campTh[bossCar] ? `<img src="${campTh[bossCar]}" alt="${CAR_TYPES[bossCar].name}" style="width:190px;height:89px;object-fit:cover;border-radius:9px;display:block">` : ''}<div class=d style="font-size:14px">${CAR_TYPES[bossCar].name}</div><div class=d style="font-size:14px;text-align:center">In every race here. ${CAMP_RIV[p][ps] === infernoxGrid ? 'Fully upgraded in both divisions.' : 'Better equipped in Division A.'}</div></div></div>` +
-        '<div class=r style="gap:6px">' + [['go', 'Start race', !has], ['scr:shop', 'Workshop', !has], ['scr:gar', 'Garage'], ['scr:pl', 'Planets'], ['', 'Rewards', true], ...(camp.done[PLANETS.length - 1] ? [['ending', 'Ceremony']] : []), ['exit', 'Main menu']].map((b, k) => cBtn(b[0], b[1], k ? '' : 'a', b[2], `flex:${k ? 1 : 2};padding:10px 8px 6px;font-size:${k ? 22 : 30}px;min-height:60px`)).join('') + '</div>';
+        '<div class=r style="gap:6px">' + [['go', 'Start race', !has], ['scr:shop', 'Workshop', !has], ['scr:gar', 'Garage'], ['scr:pl', 'Planets'], ...(camp.done[PLANETS.length - 1] ? [['ending', 'Ceremony']] : []), ['exit', 'Main menu']].map((b, k) => cBtn(b[0], b[1], k ? '' : 'a', b[2], `flex:${k ? 1 : 2};padding:10px 8px 6px;font-size:${k ? 22 : 30}px;min-height:60px`)).join('') + '</div>';
     } else if (s === 'gar') {
       const t = campSee, c = CAR_TYPES[t], sh = shopOf(t), mine = t === camp.car, saved = parkedCar(t), shortOnCash = !mine && !saved && camp.money < sh.cost, up0 = mine ? camp.up : saved?.up ?? newParts(t), L = campCars(), from = min(max(0, L.indexOf(t) - 1), max(0, L.length - 3));
       const thumb = (k) => { const q = shopOf(k), o = !parkedCar(k); return `<div class="p col act ${k === t ? 'sel' : 'q'}" data-a="pick:${k}" style="width:228px;padding:6px 6px 4px;gap:0;align-items:center;text-align:center">${campTh[k] ? `<img src="${campTh[k]}" alt="" style="width:100%;height:96px;object-fit:cover;border-radius:9px;display:block;margin-bottom:4px">` : cCar(k, 108, CAR_COL[k])}<div class=h style="font-size:22px">${CAR_TYPES[k].name}</div><div class="${o && k !== camp.car ? 'm' : 'd'}" style="font-size:${o && k !== camp.car ? 20 : 13}px">${k === camp.car ? 'Yours' : o ? money(q.cost) : 'Owned'}</div></div>`; };
@@ -536,6 +597,7 @@ function campDraw() {
   }
   const tp = $('tp'); if (tp.parentNode !== $('tph')) $('tph').appendChild(tp); // reuse circuit maps
   $('cg').innerHTML = h;
+  if (optTab === 'tracks' && $('trackCompare')) compareTracks();
   if (s === 'single' || s === 'pl' || s === 'mpmake' || s === 'mproom' || s === 'mplist') mountPlanets($('cg'));
   if (s === 'single') $('sct').appendChild(tp);
 }
@@ -568,6 +630,13 @@ async function campAct(a) {
   if (k === 'reload') { location.replace(location.pathname + (QS.has('app') ? '?app&fresh' : '?fresh')); return; }
   if (k === 'opt') { campShow('opt'); return; }
   if (k === 'optback') { campShow('pause'); return; }
+  if (k === 'resetTracks') {
+    for (const key of Object.keys(trackFields)) {
+      trackOffsets[key] = TRACK_DEFAULT[key];
+      try { localStorage.removeItem('scrapTrack_' + key); } catch {}
+    }
+    campDraw(); return;
+  }
   if (k === 'resetBots') {
     for (const key of Object.keys(botFields)) botOffsets[key] = 0;
     keep('scrapBotOffsets', JSON.stringify(botOffsets));
@@ -622,6 +691,15 @@ async function campAct(a) {
 }
 $('cg').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && b.dataset.a) campAct(b.dataset.a); });
 $('cg').addEventListener('input', (e) => {
+  const field = e.target.dataset.track;
+  if (Object.hasOwn(trackFields, field)) {
+    trackOffsets[field] = e.target.valueAsNumber;
+    keep('scrapTrack_' + field, trackOffsets[field]);
+    e.target.setAttribute('aria-valuetext', trackValue(field));
+    e.target.closest('label').querySelector('output').value = trackValue(field);
+    compareTracks();
+    return;
+  }
   const k = e.target.dataset.bot;
   if (!k || !Object.hasOwn(botFields, k)) return;
   botOffsets[k] = e.target.valueAsNumber;

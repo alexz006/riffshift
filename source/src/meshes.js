@@ -2898,12 +2898,6 @@ function ammoMesh() {
 function moneyMesh() { const m = mNew(), g = [0.5, 0.27, 0.02]; mAt(m, 0, 0, 0, 0, 1.1); mCyl(m, [0, 0, -0.05], [0, 0, 0.05], 0.36, 0.36, 22, g, 4); for (const e of [-1, 1]) mCyl(m, [0, 0, e * 0.05], [0, 0, e * 0.075], 0.25, 0.25, 18, [0.8, 0.42, 0.02], 4, 2); mAt(m); return m; }
 function shellMesh() { const m = mNew(), u = [0.707, 0, 0.707], P = (t) => [u[0] * t, 0, u[2] * t]; mCyl(m, P(-0.34), P(0.1), 0.13, 0.13, 14, [0.9, 0.62, 0.12], 3); mCyl(m, P(-0.38), P(-0.34), 0.16, 0.16, 14, [0.6, 0.4, 0.08], 3); mCyl(m, P(0.1), P(0.38), 0.13, 0.02, 14, [0.72, 0.78, 0.86], 3); return m; }
 // Speed pad: dark plate with three arrows along x
-function padMesh() {
-  const m = mNew(), g = [1, 0.07, 0.03], z = 0.022, V = (x, y) => mVert(m, x, y, z, 0, 0, 1, g, 4);
-  mBox(m, 0, 0, 0.008, 2.5, 1.5, 0.008, 0.004, [0.02, 0.022, 0.025], 1);
-  for (const a of [-2.1, -0.75, 0.6]) for (const s of [1, -1]) mQuad(m, V(a, 1.25 * s), V(a + 0.95, 0), V(a + 1.5, 0), V(a + 0.55, 1.25 * s));
-  return m;
-}
 function boostMesh() {
   const m = mNew(), c = [0.06, 0.2, 0.7];
   mCyl(m, [-0.24, 0, 0], [0.2, 0, 0], 0.15, 0.15, 16, c, 3, 0); mCyl(m, [-0.24, 0, 0], [-0.32, 0, 0], 0.15, 0.09, 16, c, 3, 2); mCyl(m, [0.2, 0, 0], [0.28, 0, 0], 0.15, 0.07, 16, c, 3, 0);
@@ -3097,6 +3091,19 @@ function wallMesh(tr, depth, style = 0) {
   }
   const pierKind = style ? (style === 2 ? 2 : 4) : 0;
   const pierHead = k => tr.pz[k] - depth + .35;
+  // Map the whole end wall in metres. A single (s,h) can sample one
+  // emissive barrier lamp across the entire face of a gap.
+  const gapEnd = (a, b, k, dir) => {
+    const start = v.length;
+    fmk = style === 2 ? 0 : 1; // the ice crust belongs on top of the barrier
+    face(top(a), top(b), low(b, k, -1, depth), low(a, k, 1, depth),
+      dir * tr.mx[k], dir * tr.my[k], 0, tr.sd[k]);
+    fmk = 0;
+    for (let j = start; j < v.length; j += NF) {
+      v[j + 6] = v[j + 2] - tr.pz[k];
+      v[j + 7] += (v[j + 1] - tr.py[k]) * tr.mx[k] - (v[j] - tr.px[k]) * tr.my[k];
+    }
+  };
   // deck undersides and hole faces
   const H = 0.55, low = (o, k, sg, dz) => [q[o] - tr.my[k] * sg * EX, q[o + 1] + tr.mx[k] * sg * EX, q[o + 2] - dz, H], top = (o) => [q[o], q[o + 1], q[o + 2], H];
   for (let i = 0; i < n; i++) {
@@ -3128,8 +3135,8 @@ function wallMesh(tr, depth, style = 0) {
       }
       fmk = 0;
     } else if (tr.gap[i] & 4) {
-      if (!(tr.gap[(i + n - 1) % n] & 4)) face(top(o), top(o + 3), low(o + 3, i, -1, depth), low(o, i, 1, depth), tr.dx[i], tr.dy[i], 0, s);
-      if (!(tr.gap[j] & 4)) face(top(o + 9), top(o + 6), low(o + 6, j, -1, depth), low(o + 9, j, 1, depth), -tr.dx[i], -tr.dy[i], 0, s);
+      if (!(tr.gap[(i + n - 1) % n] & 4)) gapEnd(o, o + 3, i, 1);
+      if (!(tr.gap[j] & 4)) gapEnd(o + 9, o + 6, j, -1);
     }
   }
   // bridge piers and the wall under a broken bridge
@@ -3145,6 +3152,7 @@ function wallMesh(tr, depth, style = 0) {
     for (const [a0, b0, a1, b1, nx, ny] of [[1, -1, 1, 1, fx, fy], [-1, 1, -1, -1, -fx, -fy], [1, 1, -1, 1, lx, ly], [-1, -1, 1, -1, -lx, -ly]]) face(pt(a0, b0, z0), pt(a1, b1, z0), pt(a1, b1, z1), pt(a0, b0, z1), nx, ny, 0, tr.sd[k]);
   }
   fmk = 0;
+  const has = (i, side) => { i = (i % n + n) % n; return !(tr.gap[i] >> side & 1) && !(tr.gap[i] & 4) && tr.cut[(i * 2 + side) * 2] <= 0 && tr.cut[(i * 2 + side) * 2 + 1] >= 1; };
   const lamps = [], piers1 = [], vents = []; let fume = null;
   if (style) {
     // slab floor between the barriers' outer feet, skipping holes
@@ -3157,7 +3165,7 @@ function wallMesh(tr, depth, style = 0) {
       const h2 = (a, b, sd) => fr(sin(a * 127.1 + b * 311.7 + sd * 74.7) * 43758.5453);
       const vn = (x, y, sd) => { const ix = floor(x), iy = floor(y), fx = x - ix, fy = y - iy, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy); return mix(mix(h2(ix, iy, sd), h2(ix + 1, iy, sd), ux), mix(h2(ix, iy + 1, sd), h2(ix + 1, iy + 1, sd), ux), uy); };
       const smooth = (a, b, x) => { const k = min(1, max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-      const SUB = FX_RIME > 1 ? 4 : 2, RT = n * SUB, has = (i, side) => { i = (i % n + n) % n; return !(tr.gap[i] >> side & 1) && !(tr.gap[i] & 4) && tr.cut[(i * 2 + side) * 2] <= 0 && tr.cut[(i * 2 + side) * 2 + 1] >= 1; };
+      const SUB = FX_RIME > 1 ? 4 : 2, RT = n * SUB;
       // rim blocks with their own offsets and notches between
       const block = (side, u) => { const c = u / 3.6 + 0.35 * vn(u / 9, 7.5, 61 + side), id = floor(c), f = c - id, nt = 1 - smooth(0, 0.14, min(f, 1 - f));
         return { B: 0.5 * h2(id, 3, 71 + side) - 0.22 * nt, Hh: 0.3 * h2(id, 5, 73 + side) - 0.2 * nt }; };
@@ -3217,7 +3225,7 @@ function wallMesh(tr, depth, style = 0) {
       fmk = 0;
     }
     // style 2: icicles under the slab edges, five a tile
-    if (style === 2 && FX_VENTS) { fmk = 1; for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if ((tr.gap[i] & 4) || (tr.gap[i] >> side & 1)) continue;
+    if (style === 2 && FX_VENTS) { fmk = 1; for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue;
       const j = (i + 1) % n, e = prof[P - 1][0], sg = side ? -1 : 1, oi = i * 12 + (side ? 3 : 0), oj = j * 12 + (side ? 3 : 0), big = 0.25 + 0.75 * fr(sin(floor(i / 3) * 12.9898 + side * 4.1) * 43758.5453) ** 2;
       for (let c = 0; c < 5; c++) { const a = i * 7.13 + side * 3.3 + c * 1.9, u = (c + fr(sin(a) * 43758.5453)) / 5, r1 = fr(sin(a + 1.1) * 43758.5453), r2 = fr(sin(a + 2.3) * 43758.5453);
         const ins = 0.05 + 0.45 * r2, x = q[oi] + (q[oj] - q[oi]) * u - tr.my[i] * sg * (e - ins), y = q[oi + 1] + (q[oj + 1] - q[oi + 1]) * u + tr.mx[i] * sg * (e - ins), z = q[oi + 2] + (q[oj + 2] - q[oi + 2]) * u - depth + 0.08;
@@ -3235,7 +3243,6 @@ function wallMesh(tr, depth, style = 0) {
       for (let e = 0; e < 4; e++) ix.push(c0 + e, c0 + (e + 1) % 4, c0 + 4, c0 + (e + 1) % 4, c0 + e, c0 + 5); };
     // style 3: top rail, side pipe, rows of clawed ribs, lit tips on bend outsides
     if ((style === 3 && FX_RIBS) || (style === 4 && FX_CAPS)) {
-      const has = (i, side) => { i = (i % n + n) % n; return !(tr.gap[i] >> side & 1) && !(tr.gap[i] & 4) && tr.cut[(i * 2 + side) * 2] <= 0 && tr.cut[(i * 2 + side) * 2 + 1] >= 1; };
       const at = (i, t, side) => { const j = (i + 1) % n, sg = side ? -1 : 1, o = i * 12 + (side ? 3 : 0), o2 = j * 12 + (side ? 3 : 0); let ox = -mix(tr.my[i], tr.my[j], t) * sg, oy = mix(tr.mx[i], tr.mx[j], t) * sg; const ol = hypot(ox, oy) || 1;
         return { x: mix(q[o], q[o2], t), y: mix(q[o + 1], q[o2 + 1], t), z: mix(q[o + 2], q[o2 + 2], t), ox: ox / ol, oy: oy / ol, s: mix(tr.sd[i], i === n - 1 ? tr.len : tr.sd[j], t) }; };
       const P = (w, X, Z, r) => [w.x + w.ox * X, w.y + w.oy * X, w.z + Z, r, Z, w.s];
@@ -3270,7 +3277,6 @@ function wallMesh(tr, depth, style = 0) {
       if (lit) { const A = Rg[0][0], B = Rg[0][1], Cc = Rg[1][1], D = Rg[1][0], Q = (u, t) => [mix(mix(A[0], B[0], u), mix(D[0], Cc[0], u), t) - w.ox * 0.03, mix(mix(A[1], B[1], u), mix(D[1], Cc[1], u), t) - w.oy * 0.03, mix(mix(A[2], B[2], u), mix(D[2], Cc[2], u), t)];
         quad(Q(0.28, 0.5), Q(0.72, 0.5), Q(0.7, 0.74), Q(0.3, 0.74), 2, 0); } };
     if (style === 5 && FX_TEETH) {
-      const has = (i, side) => { i = (i % n + n) % n; return !(tr.gap[i] >> side & 1) && !(tr.gap[i] & 4) && tr.cut[(i * 2 + side) * 2] <= 0 && tr.cut[(i * 2 + side) * 2 + 1] >= 1; };
       const tile = tr.len / n, per = max(1, round(tile / (FX_TEETH > 1 ? 1.7 : 3.4)));
       for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue; const j = (i + 1) % n, sg = side ? -1 : 1, o = i * 12 + (side ? 3 : 0), o2 = j * 12 + (side ? 3 : 0);
         for (let c = 0; c < per; c++) { const t = (c + 0.5) / per, a = i * 7.13 + c * 1.9 + side * 3.3, r1 = fr(sin(a) * 43758.5453), r2 = fr(sin(a + 1.7) * 43758.5453), r3 = fr(sin(a + 3.1) * 43758.5453);
@@ -3305,7 +3311,7 @@ function wallMesh(tr, depth, style = 0) {
       pipe([Q(-2.6, 0.02), Q(-1.2, 0.6), Q(-0.2, 1.05), Q(0.8, 0.95, 0.05), Q(1.9, 0.7, 0.12), Q(2.8, 0.5, 0.2), Q(3.2, 0.5, 0.22), Q(3.3, 0.42, 0.22), Q(3.0, 0.3, 0.2)], 10, [tx, ty, 0]);
       pipe([Q(2.6, 0.02, 0.2), Q(2.72, 0.3, 0.2), Q(2.85, 0.02, 0.2)], 8, [tx, ty, 0], 1); const m = Q(2.72, 0, 0.2), e = Q(3.3, 0, 0.22); lamps.push([m[0], m[1], m[2]]); vents.push([e[0], e[1], e[2], ox, oy]); } };
     const vent = style === 3 ? horn : style === 4 ? cone : style === 5 ? spire : cluster;
-    for (let side = 0; FX_VENTS && style < 5 && side < 2; side++) for (let s0 = 0; s0 < FN * FM; s0 += FM) { const k = s0 + (FM >> 1); if (!fume.on(k, side) || (tr.gap[k] >> side & 1) || (tr.gap[k] & 4)) continue;
+    for (let side = 0; FX_VENTS && style < 5 && side < 2; side++) for (let s0 = 0; s0 < FN * FM; s0 += FM) { const k = s0 + (FM >> 1); if (!fume.on(k, side) || !has(k, side) || !has(k - 1, side)) continue;
       const o = k * 12 + (side ? 3 : 0), sg = side ? -1 : 1, ox = -tr.my[k] * sg, oy = tr.mx[k] * sg; vent(q[o] + ox * 0.3, q[o + 1] + oy * 0.3, q[o + 2] - 1.5, ox, oy, tr.mx[k], tr.my[k], tr.sd[k]); }
     if (style === 6) {
       // Recess the grille along the road on the outer wall.
@@ -3347,7 +3353,7 @@ function wallMesh(tr, depth, style = 0) {
     }
     // style 1: lamps in the barrier outer faces about every 28 m, sides staggered
     const M = max(3, round(28 * n / tr.len));
-    for (let side = 0; side < 2; side++) for (let k = side ? M >> 1 : 0; k < n; k += M) { if ((tr.gap[k] | tr.gap[(k + n - 1) % n]) >> side & 1) continue;
+    for (let side = 0; side < 2; side++) for (let k = side ? M >> 1 : 0; k < n; k += M) { if (!has(k, side) || !has(k - 1, side)) continue;
       const o = k * 12 + (side ? 3 : 0), sg = side ? -1 : 1; const lo = style === 2 && FX_RIME ? 2.15 : style === 6 ? 1.18 : style === 5 ? 1.24 : 0.72; gem(q[o] - tr.my[k] * sg * lo, q[o + 1] + tr.mx[k] * sg * lo, q[o + 2] - 1.0, style === 5 ? 0.1 : 0.2, style === 5 ? 0.16 : 0.42, tr.sd[k]); }
     // style 1: piers about every 70 m where nothing lies under, away from holes and jumps
     const stepK = max(6, round(70 * n / tr.len)), jumpAt = (k) => { for (const [kind, at] of tr.jumps) if (circ(k, at) < 6 || (k - at + n) % n < jumpSpan(tr, kind) + 16) return true; return false; };

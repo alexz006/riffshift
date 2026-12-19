@@ -8,7 +8,7 @@ import * as S from '../../server/sim.mjs';
 // an input packet: race number, the snapshot held, the input
 const packet = (race, base, seq, b, s, n) => { const a = S.inputPack(seq, b, s, n), o = new Uint8Array(5 + a.length); o[0] = race & 255; new DataView(o.buffer).setUint32(1, base, true); o.set(a, 5); return o; };
 let bad = 0; const check = (ok, name, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); if (!ok) bad++; };
-const TRACKS = [[4, 735398854], [2, 977]], built = new Map(), trackOf = (p, seed) => { const k = p + ':' + seed; if (!built.has(k)) built.set(k, S.trackMake(seed, p)); return built.get(k); };
+const TRACKS = [[4, 735398854], [2, 977]], built = new Map(), trackOf = ({planet:p, seed, len, wid}) => { const k = [p, seed, len, wid].join(':'); if (!built.has(k)) built.set(k, S.trackMake(seed, p, 1, {len, wid})); return built.get(k); };
 let T = 1000;
 const turn = () => new Promise((r) => setImmediate(r)), settle = async () => { for (let i = 0; i < 6; i++) await turn(); await new Promise((r) => setTimeout(r, 8)); for (let i = 0; i < 6; i++) await turn(); };
 
@@ -37,7 +37,7 @@ function setup(opts) {
   const done = async (list) => { for (const c of list) c.ws.close(); await until(() => list.every((c) => c.closed), 'close'); await flush(); };
   return { net, until, client, player, party, flush, done, start: async () => { net.port = await net.listen(0); } };
 }
-const loaded = (c, m, over = {}) => c.send({ t: 'loaded', try: m.try, track: trackOf(m.planet, m.seed).hash, sim: S.SIM_HASH, ...over });
+const loaded = (c, m, over = {}) => c.send({ t: 'loaded', try: m.try, track: trackOf(m).hash, sim: S.SIM_HASH, ...over });
 
 // ---- who may connect, what is refused before parsing
 {
@@ -148,7 +148,7 @@ const o = setup(); await o.start();
       S.botKeys(d.race, d.start.slot, d.keys); const k = d.keys[0] & (S.IN_ACCEL | S.IN_BACK | S.IN_BRAKE | S.IN_BOOST | S.IN_FIRE | S.IN_MINE);
       c.ws.send(packet(d.start.run, tick, d.seq + 1, [k, k, k], [d.keys[1], d.keys[1], d.keys[1]], LIMITS.snap)); d.seq += LIMITS.snap;
     };
-    d.begin = (m) => { d.start = m; d.race = S.raceMake({ track: trackOf(m.planet, m.seed), cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(S.netDesc), bots: m.bots, grid: m.grid, money: false }); };
+    d.begin = (m) => { d.start = m; d.race = S.raceMake({ track: trackOf(m), cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(S.netDesc), bots: m.bots, grid: m.grid, money: false }); };
     return d;
   };
   let A = drive(a), B = drive(b);

@@ -31,7 +31,7 @@ function player(nick, cookie) {
     else if (m.t === 'rtc') c.pc.setRemoteDescription(m.sdp, 'answer');
     else if (m.t === 'ice') { c.cands.push(m.cand); c.pc.addRemoteCandidate(m.cand, m.mid); }
     else if (m.t === 'room') c.room = m;
-    else if (m.t === 'load') say({ t: 'loaded', try: m.try, track: S.trackMake(m.seed, m.planet).hash, sim: S.SIM_HASH });
+    else if (m.t === 'load') say({ t: 'loaded', try: m.try, track: S.trackMake(m.seed, m.planet, 1, m).hash, sim: S.SIM_HASH });
     else if (m.t === 'start') c.start = m;
     else if (m.t === 'end') c.end = m;
   };

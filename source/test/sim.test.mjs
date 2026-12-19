@@ -285,7 +285,7 @@ const drive = (laps, hook) => {
 }
 // Infernox gaps from a standstill at the return point, without boost. A slow car falls and returns.
 for (const [seed, division] of [[-2009123192, 0], [-1582824294, 0], [-2134072869, 1], [199989, 0], [999917, 1]]) {
-  const track = S.trackMake(seed, 5, division), n = track.n, at = track.jumps[0][1], from = track.back[at], far = (track.jumps.at(-1)[1] - from + n) % n + track.hole + 9, keys = [0, 0];
+  const track = S.trackMake(seed, 5, division), n = track.n, at = track.jumps[0][1], from = track.back[at], far = (track.jumps.findLast(([k]) => k === 3)[1] - from + n) % n + track.hole + 9, keys = [0, 0];
   const run = (type, full, slow) => {
     const r = S.raceMake({ track, seed, cars: 1, laps: 3, items: false, desc: [full ? S.netDesc(type) : { type }], money: false }); let falls = 0; r.onFall = () => falls++;
     S.carPlace(r, 0, from, 0, 0); r.tick = S.RACE_COUNT + 1;
@@ -312,10 +312,39 @@ for (const [seed, division] of [[-2009123192, 0], [-1582824294, 0], [-2134072869
   race.cars[S.C_LAST] = hole; S.raceRestore(race, 0);
   check(race.cars[S.C_TILE] === from && M[S.M_T] === 0 && M[S.MINE_N + S.M_T] === 60, 'a return to a run-up clears its spikes only');
 }
+// A spike mat can pin a restored car indefinitely. Only remove nearby mats
+// on this deck. Distant mats, the lower road and normal mines are untouched.
+{
+  const track = S.trackMake(977), r = S.raceMake({track, cars:1}), C = r.cars, M = r.mines;
+  C[S.C_LAST] = 50;
+  S.raceRestore(r, 0);
+  for (const [i, dx, dz, kind] of [[0, 4, 0, 4], [1, 6, 0, 4], [2, 0, -3, 4], [3, 1, 0, 1]]) {
+    const q = i * S.MINE_N;
+    M[q+S.M_T] = 60; M[q+S.M_K] = kind;
+    M[q+S.M_X] = C[C_PX] + dx; M[q+S.M_X+1] = C[C_PY]; M[q+S.M_X+2] = C[C_PZ] + dz;
+  }
+  S.raceRestore(r, 0);
+  check([0,60,60,60].every((v,i) => M[i*S.MINE_N+S.M_T] === v), 'restore clears only nearby spike mats on the same road');
+}
+// A mat just before the run-up can overlap its first tile (NHX, seed 6839).
+{
+  const track = S.trackMake(6839, 4), r = S.raceMake({track, cars:1}), C = r.cars, M = r.mines;
+  const [, at] = track.jumps.find(([kind]) => kind === 3);
+  C[S.C_LAST] = at;
+  S.raceRestore(r, 0);
+  M[S.M_T] = 60; M[S.M_K] = 4; M[S.M_H] = track.back[at] - 1;
+  M[S.M_X] = C[C_PX] - 1; M[S.M_X+1] = C[C_PY]; M[S.M_X+2] = C[C_PZ];
+  M.copyWithin(S.MINE_N, 0, S.MINE_N);
+  M[S.MINE_N+S.M_X] = C[C_PX] + 6;
+  S.raceRestore(r, 0);
+  check(M[S.MINE_N+S.M_T] === 60, 'run-up leaves distant spikes before the return point');
+  check(M[S.M_T] === 0, 'run-up clears overlapping spikes from the preceding tile');
+}
 // Boosted Doom Driver above trackFind's height window
 // on the first Infernox gap keeps its progress.
 {
-  const seed = 20261207, track = S.trackMake(seed, 5);
+  // This regression drives through specific tile numbers on the original course.
+  const seed = 20261207, track = S.trackMake(seed, 5, 1, {trailer:true});
   const r = S.raceMake({ track, seed, laps: 3, desc: [{ type: 7, driver: 0 }], money: false });
   const C = r.cars;
   r.tick = S.RACE_COUNT + 1;
@@ -341,7 +370,7 @@ for (const [seed, division] of [[-2009123192, 0], [-1582824294, 0], [-2134072869
   check(C[C_LAPS] === 4, 'reversing over the line does not earn another lap');
 }
 {
-  const track = S.trackMake(20261207, 5), r = S.raceMake({ track }), C = r.cars;
+  const track = S.trackMake(20261207, 5, 1, {trailer:true}), r = S.raceMake({ track }), C = r.cars;
   C[S.C_LAST] = 330;
   C[C_LAPS] = 1;
   for (const [tile, side, height] of [[331, track.hw + 2, 10], [331, 0, -10], [337, 0, 10], [337, 0, 0]]) {

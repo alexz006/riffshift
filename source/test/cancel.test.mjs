@@ -14,7 +14,7 @@ const api = runInNewContext(src, { ...S, performance: { now: () => T }, console,
 api.netOpen(`ws://127.0.0.1:${port}/`, 'Cancel', {
   hi: () => api.netSay({ t: 'create' }), err: () => {}, close: (why) => { c.closed++; c.why = why; }, event: () => {}, end: () => {},
   room: (m) => { c.rooms++; c.room = m; if (m.code && m.phase === 'lobby' && c.ready) { c.ready = false; api.netSay({ t: 'ready', on: true }); } },
-  load: (m, live) => { c.loads++; c.live = live; const tr = S.trackMake(m.seed, m.planet); return c.hold ? new Promise((ok) => { c.hold = () => ok(tr); }) : tr; },
+  load: (m, live) => { c.loads++; c.live = live; const tr = S.trackMake(m.seed, m.planet, 1, m); return c.hold ? new Promise((ok) => { c.hold = () => ok(tr); }) : tr; },
   start: (m, track) => { c.starts++; return S.raceMake({ track, cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(S.netDesc), bots: m.bots, grid: m.grid, money: false }); }
 });
 const run = async (ms) => { for (const end = T + ms; T < end;) { T += 5; server.pump(); for (let i = timers.length - 1; i >= 0; i--) if (timers[i][0] <= T) timers.splice(i, 1)[0][1](); await turn(); await turn(); } };

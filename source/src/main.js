@@ -5,11 +5,13 @@ let optPlanet = clamp((QS.has('planet') ? +QS.get('planet') : +kept('scrapPlanet
 let track = null, race = null, prevCars = null, drawCars = null, demo = true, paused = false, held = false, raceSeed = optSeed; // held: race paused with Esc
 const keysOut = [0, 0], botOut = [0, 0], btnA = new Uint8Array(8), steerA = new Int8Array(8);
 // circuit cache shared by menu maps and race
-const tracks = new Map(), tkey = (seed, division = 1) => optPlanet + ':' + division + ':' + seed;
-function trackOf(seed, division = 1) {
-  const key = tkey(seed, division);
+const tracks = new Map();
+const tkey = (seed, division = 1, profile = trackOffsets) =>
+  [optPlanet, division, seed, profile.len, profile.wid].join(':');
+function trackOf(seed, division = 1, profile = trackOffsets) {
+  const key = tkey(seed, division, profile);
   if (!tracks.has(key)) {
-    tracks.set(key, trackMake(seed, optPlanet, division));
+    tracks.set(key, trackMake(seed, optPlanet, division, profile));
     if (tracks.size > 12) tracks.delete(tracks.keys().next().value);
   }
   return tracks.get(key);
@@ -23,6 +25,7 @@ function placeCopy() {
   if (!race) return; const C = race.cars, q = me * CAR_N, t = C[q + C_TILE] >= 0 ? C[q + C_TILE] : C[q + C_HINT], r = (v) => +v.toFixed(2);
   const o = { seed: track.seed, planet: optPlanet, car: race.desc[me].type ?? optCar, me, bots: race.bot.reduce((a, b) => a + b, 0), laps: race.laps, lap: C[q + C_LAPS], tick: race.tick, x: r(C[q + C_PX]), y: r(C[q + C_PY]), z: r(C[q + C_PZ]),
     yaw: r(2 * atan2(C[q + C_QZ], C[q + C_QW])), v: r(hypot(C[q + C_VX], C[q + C_VY])), tile: t, side: t >= 0 ? r(trackSide(track, t, C[q + C_PX], C[q + C_PY])) : null, grip: r(C[q + C_CLUTCH]), armour: r(C[q + C_LIFE]) };
+  if (track.tuning) o.tuning = track.tuning;
   const text = JSON.stringify(o), b = $('hp'), done = (ok) => { b.textContent = ok ? 'Copied' : 'Not copied'; setTimeout(() => { b.textContent = 'Copy place'; }, 1200); };
   const old = () => { const a = document.createElement('textarea'); a.value = text; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); done(ok); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), old); else old();
@@ -32,7 +35,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyC' && (e.ctrlKey || e.me
 async function raceNew(seed, isDemo) {
   me = 0; $('fa').textContent = 'Race again';
   // show a "building" window before making a new planet or circuit
-  const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || track.seed !== seed || track.planet !== optPlanet || sr !== skyRound, ld = $('ld'), shown = make && !body.classList.contains('l');
+  const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || sr !== skyRound || track !== tracks.get(tkey(seed, sr < 0 ? 1 : sr)), ld = $('ld'), shown = make && !body.classList.contains('l');
   if (shown) { ld.className = 'on'; await new Promise((ok) => { const t = setTimeout(ok, 150); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); ok(); })); }); }
   skyRound = sr;
   try { if (make) { track = trackOf(seed, sr < 0 ? 1 : sr); sceneTrack(track); } } finally { if (shown) ld.className = ''; }
@@ -130,10 +133,10 @@ function stepEvent(e, i, v) {
 const netOff = new Float64Array(8 * 7), netOn = () => net && net.p && net.p.race === race; // netOff: drawn offsets that hide corrections
 let netFresh = false, netSeen = null, netHome = 0, netLoads = 0, netBackdrop = null;
 // until the start: own car alone on the new circuit
-function netWait({ planet, seed }, seat) {
+function netWait({ planet, seed, set, len, wid }, seat, profile = set ?? {len, wid}) {
   optPlanet = planet;
-  const rebuild = !track || track.planet !== planet || track.seed !== seed || skyRound !== -1;
-  if (rebuild) { skyRound = -1; track = trackOf(seed); sceneTrack(track); }
+  const rebuild = !track || skyRound !== -1 || track !== tracks.get(tkey(seed, 1, profile));
+  if (rebuild) { skyRound = -1; track = trackOf(seed, 1, profile); sceneTrack(track); }
   const type = fitPlanetCar(seat?.car ?? optCar, planet);
   const paint = seat?.paint ?? optPaint;
   if (!rebuild && demo && race.track === track && race.n === 1 && race.desc[0].type === type) { race.paint[0] = paint; return; }
@@ -162,7 +165,7 @@ function netFrame() {
 async function netLoad(m, live, home = false) {
   const id = ++netLoads, ld = $('ld'); await netFrame();
   if (!live() || id !== netLoads) { if (id === netLoads) ld.className = ''; return null; }
-  try { netWait(m, !home && mpRoom && mpMine()); } finally { ld.className = ''; }
+  try { netWait(m, !home && mpRoom && mpMine(), home ? trackOffsets : undefined); } finally { ld.className = ''; }
   return track;
 }
 function netStart(m, tr) {
