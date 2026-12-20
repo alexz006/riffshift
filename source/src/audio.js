@@ -2,7 +2,7 @@
 let AC = null, aMaster, aEngB, aFxB, aEng = null, aSkid, aSkidF, aNoise; // aEngB, aFxB: engine and effects volumes
 // Exhaust loop: pulse pattern for rhythm, resonances for tone.
 // Pitch multipliers from idle to redline. The last two drives also follow road speed.
-const engineVoices = {
+const engineDefaults = {
   marauder: { cycles: 12, beats:[1,.62,.85,.56,1,.54,.73,.68], tone:86, pitch:3.85, cutoff:1080, air: .29, lag:.065 },
   dirtdevil:{ cycles: 11, beats:[1,.65,.82,.52], swing:.29, tone:92, pitch:3.85, cutoff:1280, air:.31, lag:.055, gain:10**(.6/20) },
   mustang: { cycles: 10, beats:[1,.62,.72,.95,.58,.86,.97,.55], swing:.075, tone:82, pitch:3.72, cutoff:1260, air:.32, lag:.068 },
@@ -14,6 +14,41 @@ const engineVoices = {
   xCar: { cycles: 13, beats:[1,.8,.69,.95,.73,.85], swing:.04, tone:127, pitch:3.85, cutoff:1330, air:.4, lag:.062 },
   podushka: { cycles: 13, beats:[], tone:78, pitch:2.6, cutoff:940, air:.64, lag:.155 }
 };
+// Second exhaust bank (or rotor pair) mixed into the normalized engine loop.
+const engineVoices = {
+  ...engineDefaults,
+  marauder: {cycles:9, beats:[1,.45,.8,.53,1,.28,.69,.45], swing:.17, tone:135, pitch:3.85*.86, cutoff:1080*1.13, air:.29*1.16, lag:.065, layer:135*.84, blend:.64},
+  dirtdevil: {...engineDefaults.dirtdevil, beats:[1,.49,.93,.36], swing:.22, tone:92*.88, pitch:3.85*.91, cutoff:1280*.85, air:.31*.92, layer:115*1.04, blend:.42},
+  airblade: {cycles:13, beats:[1,.77,.94,.75,.93,.8], swing:.17, tone:172, pitch:4.4*.86, cutoff:1360*1.13, air:.32*1.16, lag:.058, rotor:true, blend:.64},
+  monstertruck: {...engineDefaults.monstertruck, beats:[1,.39,.82,.59,1,.32,.71,.62], swing:.09, tone:73*.88, pitch:2.86*.91, cutoff:960*.85, air:.36*.92, layer:84*1.04, blend:.42},
+  mustang: {...engineDefaults.mustang, beats:[1,.48,.66,.97,.45,.93,.68,.51], swing:.09, tone:82*.88, pitch:3.72*.91, cutoff:1260*.85, air:.32*.92, layer:107*1.04, blend:.42}
+};
+function engineLayer(buf,p) {
+  const x=buf.getChannelData(0), rpm=p.cycles, {rotor:air,blend,layer:frequency}=p;
+  // A second bank of exhaust pulses, or two beating fans. All tails wrap
+  // around the same two-second loop as the in-game motor.
+  const bank=new Float32Array(x.length),count=2*rpm*p.beats.length;
+  if(!air)for(let j=0;j<count;j++){
+    const start=round((j+.04*sin(j*2.7)+(j%2?p.swing:0))*x.length/count);
+    const level=p.beats[j%p.beats.length];
+    for(let i=0;i<1800;i++){
+      const t=i/buf.sampleRate,a=TAU*t*frequency;
+      const pulse=sin(a+.72*sin(.53*a))*exp(-60*t)+.35*sin(2.61*a)*exp(-125*t)+.19*sin(6.37*a)*exp(-250*t);
+      bank[(start+i+x.length)%x.length]+=pulse*level;
+    }
+  }
+  let power=0,mean=0;
+  for(let i=0;i<x.length;i++){
+    const t=TAU*i/buf.sampleRate,a=t*rpm;
+    const voice=air?.55*sin(a*5+.38*sin(2*t))+.34*sin(a*6+t)+.2*sin(a*10+2*t):
+      bank[i]+.28*sin(a*3+.26*sin(t*4))+.13*sin(6*a);
+    x[i]=(1-blend)*x[i]+blend*Math.tanh(voice*1.6);
+    mean+=x[i];power+=x[i]*x[i];
+  }
+  mean/=x.length;
+  const scale=.43/sqrt(power/x.length-mean*mean);
+  for(let i=0;i<x.length;i++)x[i]=(x[i]-mean)*scale;
+}
 function engineLoop(id, p) {
   // Two-second loop with whole cycles and wrapped pulse tails.
   const rate = 24000, buf = AC.createBuffer(1, rate*2, rate), data = buf.getChannelData(0);
@@ -67,6 +102,7 @@ function engineLoop(id, p) {
   mean /= data.length;
   const scale = .43/sqrt(energy/data.length-mean*mean);
   for (let i=0; i<data.length; i++) data[i] = (data[i]-mean)*scale;
+  if(p.blend) engineLayer(buf,p);
   return buf;
 }
 function engineSelect(id) {
@@ -84,6 +120,7 @@ function audioStart() {
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
   aMaster = AC.createGain(); aMaster.gain.value = optVol.all * 0.6; aEngB = AC.createGain(); aEngB.gain.value = optVol.engine; aEngB.connect(aMaster); aFxB = AC.createGain(); aFxB.gain.value = optVol.fx; aFxB.connect(aMaster);
   const comp = AC.createDynamicsCompressor(); aMaster.connect(comp); comp.connect(AC.destination);
+  combatStart();
   // 2 s noise buffer
   aNoise = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); { const d = aNoise.getChannelData(0); let s = 12345; for (let i = 0; i < d.length; i++) { s = (Math.imul(s, 1103515245) + 12345) | 0; d[i] = (s >>> 8) / 8388608 - 1; } }
   const g = AC.createGain(), f = AC.createBiquadFilter();
@@ -137,12 +174,68 @@ function audioFrame(rev, thr, speed, slip, ground, on, id) {
   aSkid.gain.setTargetAtTime(sk * 0.3, t, 0.05); aSkidF.frequency.setTargetAtTime(900 + sk * 900 + speed * 8, t, 0.08);
 }
 // knock at speed m/s
+// M3 and L6 share the combat compressor and Effects volume.
+function mineCue(rate){
+  const src=uiWave('car',rate),n=round(rate*.089);
+  return Float32Array.from({length:n},(_,j)=>{
+    const p=j*1.22,k=Math.floor(p);
+    return (src[k]+(src[k+1]-src[k])*(p-k))*min(1,(n-j-1)/300);
+  });
+}
+function wallSound(rate){
+  const n=Math.round(rate*.41),x=new Float32Array(n);
+  let seed=341+23*11+853*5;
+  const noise=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648-1);
+  function hit(at,amp,f,d,rough=0){
+    const from=Math.round(at*rate);
+    for(let i=from;i<Math.min(n,from+rate*d*6);i++){
+      const t=(i-from)/rate,a=TAU*f*t;
+      x[i]+=amp*Math.min(1,t*1500)*Math.exp(-t/d)*(Math.sin(a+rough*Math.sin(2.31*a))+.21*Math.sin(a*1.78));
+    }
+  }
+  function rush(at,amp,lo,hi,rise,d){
+    const from=Math.round(at*rate),a=1-Math.exp(-TAU*lo/rate),b=1-Math.exp(-TAU*hi/rate);
+    let lp=0,hp=0;
+    for(let i=from;i<Math.min(n,from+rate*(rise+6*d));i++){
+      const t=(i-from)/rate,w=noise();lp+=a*(w-lp);hp+=b*(w-hp);
+      x[i]+=amp*(hp-lp)/Math.sqrt(b)*Math.min(1,t/rise)*Math.exp(-Math.max(0,t-rise)/d);
+    }
+  }
+  rush(0,1.22,120,3500,.001,.036);
+  hit(.001,1,128,.041,.65);
+  for(let j=0;j<3;j++)rush(.027+j*.021,.7-j*.062,430,4800,.003,.018);
+  let peak=0;
+  for(let i=0;i<n;i++){
+    x[i]*=Math.min(1,i/32,(n-i-1)/(rate*.035));
+    peak=Math.max(peak,Math.abs(x[i]));
+  }
+  return [.007,.012].map(t=>{
+    const d=Math.round(t*rate);
+    return Float32Array.from(x,(v,i)=>.85*Math.tanh((v+.09*(x[i-d]||0))*1.65/peak));
+  });
+}
+
+let knockBuffer, mineBuffer, knockUntil=0;
+function cueBuffer(channels){
+  const buffer=AC.createBuffer(channels.length,channels[0].length,44100);
+  channels.forEach((data,i)=>buffer.copyToChannel(data,i));
+  return buffer;
+}
+function playCue(buffer,level){
+  const src=AC.createBufferSource(), gain=AC.createGain();
+  src.buffer=buffer;
+  gain.gain.value=level;
+  src.connect(gain).connect(combatBus);
+  src.start();
+}
 function audioKnock(v) {
-  if (!AC || v < 1.5) return;
-  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), t = AC.currentTime, lv = clamp(v / 22, 0.08, 1);
-  s.buffer = aNoise; s.playbackRate.value = 0.5 + lv * 0.4; f.type = 'lowpass'; f.frequency.value = 500 + lv * 1800;
-  g.gain.setValueAtTime(lv * 0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12 + lv * 0.25);
-  s.connect(f); f.connect(g); g.connect(aFxB); s.start(t, (v * 0.137) % 1.5, 0.5);
+  if (!AC || !optSound || v < 1.5 || AC.currentTime < knockUntil) return;
+  // One contact may report a knock on several consecutive simulation steps.
+  knockUntil=AC.currentTime+.075;
+  playCue(knockBuffer ??= cueBuffer(wallSound(44100)), .19*clamp(v/22,.08,1));
+}
+function audioMine(){
+  if(AC && optSound) playCue(mineBuffer ??= cueBuffer([mineCue(44100)]), .78);
 }
 // blast: falling thump and noise burst
 function audioBoom(lv) {

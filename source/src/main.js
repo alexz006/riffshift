@@ -124,12 +124,17 @@ function camFrame(dt, cars, me) {
 }
 
 // step events of the player's car: sound and the finish
-const EV_TONES = { [EV_MINE]: [240, 0.06], [EV_SHOT]: [520, 0.07], [EV_NITRO]: [95, 0.5], [EV_BONUS]: [1320, 0.1], [EV_COUNT]: [440, 0.18], [EV_GO]: [880, 0.6], [EV_LAP]: [660, 0.12], [EV_FINISH]: [990, 0.9] };
-const EV_BOOMS = { [EV_SHOT_BOOM]: 0.35, [EV_MINE_BOOM]: 1, [EV_WRECK]: 1.4 };
+const EV_TONES = { [EV_NITRO]: [95, 0.5], [EV_BONUS]: [1320, 0.1], [EV_COUNT]: [440, 0.18], [EV_GO]: [880, 0.6], [EV_LAP]: [660, 0.12], [EV_FINISH]: [990, 0.9] };
+const EV_BOOMS = { [EV_SHOT_BOOM]: 3, [EV_MINE_BOOM]: 4, [EV_WRECK]: 5 };
+function raceCue(e) {
+  if (e === EV_MINE) audioMine();
+  else if (EV_TONES[e]) audioTone(...EV_TONES[e]);
+}
 function stepEvent(e, i, v) {
-  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) audioBoom(EV_BOOMS[e]);
+  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e]);
+  else if (e === EV_SHOT) combatShot(race.desc[i], shotMount(race, netOn() ? netSeen : prevCars, i));
   if (e === EV_FINISH) { audioCarStop(); if (campOn) { campFinish(false); campShow('res'); } else { hudResult(race, me, voiceRace.reveals); body.classList.add('f'); } }
-  if (EV_TONES[e]) audioTone(EV_TONES[e][0], EV_TONES[e][1]);
+  raceCue(e);
 }
 // ---- network race: the server's roster, the player in its own slot
 const netOff = new Float64Array(8 * 7), netOn = () => net && net.p && net.p.race === race; // netOff: drawn offsets that hide corrections

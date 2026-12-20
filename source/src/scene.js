@@ -24,18 +24,20 @@ const PANO = { mojave: [0.1666, 0.7854, 0.25, 0.133, 0.075, 28, 2.2, 0.156, 0.07
 const PANO_MIST = { umbra: [10, 55], umbra2: [10, 55], verdigris: [8, 60], verdigris2: [8, 60] };
 const PANO_DEEP = { umbra: [.144,.017,.007], umbra2: [.115,.016,.009], mojave2: [0.278, 0.124, 0.049, 0.0011], mojave: [0.255, 0.125, 0.063, 0.0011], brine: [0.56, 0.63, 0.64], brine2: [0.58, 0.63, 0.63], verdigris: [0.56, 0.63, 0.53], verdigris2: [0.56, 0.63, 0.53], ashfall: [0.06, 0.06, 0.13], ashfall2: [0.06, 0.06, 0.13] }; // 4th: mist density
 let skyRound = -1; // campaign round picks the horizon, -1: by seed
-const PV = (p) => { const S = PLANETS[p].skies || [], q = +QS.get('sky'); return S.length ? S[q >= 1 && q <= S.length ? q - 1 : skyRound >= 0 ? skyRound % S.length : sceneTr ? (Math.imul(sceneTr.seed | 0, 0x9E3779B1) >>> 16) % S.length : 0] : ''; }; // current horizon name, '' for none
+const PV = (p, roundIndex = skyRound) => { const S = PLANETS[p].skies || [], q = +QS.get('sky'); return S.length ? S[q >= 1 && q <= S.length ? q - 1 : roundIndex >= 0 ? roundIndex % S.length : sceneTr ? (Math.imul(sceneTr.seed | 0, 0x9E3779B1) >>> 16) % S.length : 0] : ''; }; // current horizon name, '' for none
 const PANO_X = 900, PANO_AB = 2000; // canvas widths for the 2nd and 3rd size
 const sPano = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' }), sPanoC = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }), tNoPano = tex(1, 1, 'rgba8unorm', TU.TEXTURE_BINDING);
 const PANO_MIPS = 6;
 const frameBGOf = (c, c2) => device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: frameU } }, { binding: 1, resource: sunV }, { binding: 2, resource: sShadow },
   { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap }] });
 const frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView()); let frameBG = frameBG0, panoOn = -1; // frameBG0: no panorama
-function panoSet(p) {
-  panoOn = -1; const pv = PV(p); if (!PANO[pv]) return;
+function panoSet(p, preloadRound) {
+  const preload = preloadRound !== undefined;
+  if (!preload) panoOn = -1;
+  const pv = PV(p, preloadRound); if (!PANO[pv]) return;
   const P = panos[pv] ??= { n: 0, split: 0, ts: [] }, use = () => { if (P.bg && sceneTr && sceneTr.planet === p && PV(p) === pv) { frameBG = P.bg; panoOn = p; } };
   // free the planet's other panoramas, on a phone and in the finale all the others
-  for (const o of touchOn || endingOn ? Object.keys(panos) : PLANETS[p].skies) if (o !== pv && panos[o] && !panos[o].busy) { const ts = panos[o].ts; if (frameBG === panos[o].bg) frameBG = frameBG0; delete panos[o]; setTimeout(() => { for (const x of ts) x.destroy(); }, 500); }
+  if (!preload) for (const o of touchOn || endingOn || trailerFrame ? Object.keys(panos) : PLANETS[p].skies) if (o !== pv && panos[o] && !panos[o].busy) { const ts = panos[o].ts; if (frameBG === panos[o].bg) frameBG = frameBG0; delete panos[o]; setTimeout(() => { for (const x of ts) x.destroy(); }, 500); }
   // n: size held 1..3, split: two halves, ts: textures
   const get = async (name) => {
     await new Promise((ok, no) => { const s = document.createElement('script'); s.src = ver('sky/' + name + '.js'); s.onload = ok; s.onerror = () => no(name + '.js is not there'); document.head.append(s); });

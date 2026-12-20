@@ -36,7 +36,7 @@ function player(nick, cookie) {
     else if (m.t === 'end') c.end = m;
   };
   // input by the channel: race number, the snapshot held, two ticks
-  c.drive = () => { if (!c.start || c.end || !c.open) return; c.seq += 2; const o = Buffer.alloc(13); o[0] = c.start.run; o.writeUInt32LE(c.base, 1); o.writeUInt32LE(c.seq - 1, 5); o[9] = o[11] = S.IN_ACCEL; c.dc.sendMessageBinary(o); };
+  c.drive = () => { if (!c.start || c.end || !c.open) return; c.seq += 2; const o = Buffer.alloc(15); o[0] = c.start.run; o.writeUInt32LE(c.base, 1); o.writeUInt32LE(c.seq - 1, 5); o[9] = o[12] = S.IN_ACCEL; o[11] = o[14] = 255; c.dc.sendMessageBinary(o); };
   return c;
 }
 try {

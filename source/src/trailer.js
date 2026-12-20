@@ -1,26 +1,33 @@
-// Seconds on screen, seconds since green, playback rate, camera car, lens.
+// Seconds on screen, seconds since green, playback rate, camera car, lens, optional projectile index.
 // Each reel runs forward so cuts can reuse the previous interpolation buffers.
 const TRAILER_REELS = [
   { planet:0, start:0, shots:[
     [0,-2.8,1,2,'wide'], [1.8,-1,1,0,'wheel'], [3,.2,1,3,'front'],
-    [4,1.2,.65,0,'chase'], [6,2.85,.44,2,'trap'], [8,3.75,1,5,'side'],
-    [10,5.75,.55,0,'chase'], [12,7,1.22,5,'rush'], [14,11,1,2,'wide'],
-    [16,15.85,.65,0,'front']
+    [4.5,1.7,1,0,'chase'], [5.6,2.85,1,2,'trap'], [6.5,3.8,1,5,'side'],
+    [7.6,5.95,1,0,'rush']
   ]},
-  { planet:4, start:19, title:'FULL THROTTLE', shots:[
-    [20.6,3,1.25,2,'wide'], [22.8,5.85,.46,0,'jump'], [25.8,7.3,1,4,'front'],
-    [27.8,9.3,.65,5,'chase'], [30,10.8,.72,1,'mine'], [32,12.6,1.35,2,'rush'],
-    [34,15.4,1,4,'side'], [35.5,17.9,.68,0,'chase']
+  { planet:1, start:9, title:'FULL THROTTLE', shots:[
+    [10,4,1,3,'sweep'], [12,7,1,2,'rush'], [13.85,12.2,1,1,'rocket',1],
+    [15,16.3,1,0,'blast'], [16.6,34.05,1,3,'side']
   ]},
-  { planet:5, start:37, title:'WEAPONS HOT', shots:[
-    [38.6,1.03,.54,4,'rocket'], [40,3.3,.74,2,'mine'], [41.5,6.15,.85,4,'wide'],
-    [43,13.7,.65,2,'chase'], [44.5,17.45,.75,0,'side'], [46.5,19.65,.72,3,'front'],
-    [47.5,24.6,.8,5,'chase'], [48.5,29.7,.52,2,'jump'], [50.5,32,1,3,'wide'],
-    [52,34.2,.8,1,'front'], [53,36.3,.7,3,'side'], [54,44.9,1,2,'rush'],
-    [55,45.95,.58,2,'finish']
+  { planet:2, start:18, title:'WEAPONS HOT', shots:[
+    [19,.95,1,0,'chase'], [20.4,5.3,1,4,'rocket',3], [21.4,8,1,1,'front'],
+    [23,13.55,1,4,'blast'], [24.7,30.75,1,3,'wide'], [26,32.85,1,1,'rush']
+  ]},
+  { planet:3, start:27, title:'NO BRAKES', shots:[
+    [28,1.4,1,2,'front'], [29.6,3.45,1,1,'wide'], [31,4.85,1,2,'sweep'],
+    [32.7,8,1,4,'blast'], [34.2,22.5,1,0,'side']
+  ]},
+  { planet:4, start:36, title:'TAKE FLIGHT', shots:[
+    [37,2.8,1,2,'wide'], [39,5.15,1,0,'rush'],
+    [40.2,6.35,.35,0,'jump'], [42.2,7.05,1,0,'front'], [43.5,9.3,1,5,'chase']
+  ]},
+  { planet:5, start:45, title:'FINAL LAP', shots:[
+    [46,1.03,1,4,'rocket'], [47,3.3,1,2,'mine'], [48.2,6.15,1,4,'wide'],
+    [49.6,16.9,1,3,'blast'], [51,19.65,1,1,'side'], [52.3,33.65,1,0,'sweep'],
+    [53.8,44.55,1,2,'rush'], [54.8,45.55,1,2,'finish']
   ]}
 ];
-
 function trailerRace(p) {
   const track=trackMake(901+p,p,p&1,{trailer:true}), types=CAR_TYPES.map((_,i)=>i).filter(i=>carOn(i,p));
   // Preserve the Infernox jump and finish timings in the scripted footage.
@@ -61,7 +68,7 @@ async function trailerFilm(reel) {
   return replayPlayer(replayClip({race:r,setup:{desc,paint:r.paint},best},reel.planet,reel.planet&1,0),true);
 }
 
-function trailerCamera(r,slot,view,u,dt,cut,state){
+function trailerCamera(r,slot,view,u,dt,cut,state,projectile=0){
   const C=r.cars, o=slot*CAR_N, x=C[o],y=C[o+1],z=C[o+2];
   const yaw=atan2(C[o+C_VY],C[o+C_VX]), tr=r.track;
   const dir=hypot(C[o+C_VX],C[o+C_VY])<3 ? atan2(tr.dy[0],tr.dx[0]) : yaw;
@@ -76,21 +83,37 @@ function trailerCamera(r,slot,view,u,dt,cut,state){
         const [tx,ty,tz]=r.mines;
         state.trap={ex:tx+4*c-5*s,ey:ty+4*s+5*c,ez:tz+1.6,tx,ty,tz:tz+.6,fov:.94};
       }
-      if(r.mines[M_T]) return state.trap;
-      forward=-12;side=2;h=3;lead=-3;fov=.88;break;
+      return state.trap;
     }
     case 'rocket': {
-      const [tx,ty,tz]=r.shots;
-      if(r.shots[S_T]) return {ex:tx-4*c+2*s,ey:ty-4*s-2*c,ez:tz+1.3,tx,ty,tz,fov:.95};
-      forward=-8;side=1;h=3;lead=4;fov=.95;break;
+      const q=projectile*SHOT_N, S=r.shots, tx=S[q+S_X],ty=S[q+S_X+1],tz=S[q+S_X+2];
+      // Follow the projectile itself, then hold the impact through the flash.
+      if(cut || S[q+S_T]>0){
+        const a=atan2(S[q+S_V+1],S[q+S_V]);
+        state.rocket={ex:tx-5*cos(a)+2*sin(a),ey:ty-5*sin(a)-2*cos(a),ez:tz+1.6,tx,ty,tz,fov:.95};
+      }
+      if(S[q+S_T]<0) Object.assign(state.rocket,{tx,ty,tz});
+      return state.rocket;
     }
+    case 'sweep': {
+      // A descending helicopter pass, independent of steering corrections.
+      if(cut) state.heading=state.yaw;
+      const a=state.heading+1.2+1.3*u;
+      return {ex:x+19*cos(a),ey:y+19*sin(a),ez:z+17-11*u,tx:x,ty:y,tz:z+.7,fov:.95};
+    }
+    case 'blast':
+      // Pull back from the wreck without changing heading at the instant of impact.
+      if(tr.planet===2){forward=12-3*u;side=-5;h=2+2*u;}
+      else if(tr.planet===3){forward=5-9*u;side=12;h=6-3*u;}
+      else {forward=-10-6*u;side=5;h=3+3*u;}
+      lead=0;fov=.9;break;
     case 'wide': forward=-27+14*u;side=21-12*u;h=25-16*u;lead=6;fov=.93;break;
     case 'front': forward=13-5*u;side=5-7*u;h=3.4-1.6*u;lead=-1;fov=.76;break;
     case 'side': forward=5-11*u;side=-10;h=2+2*u;lead=0;fov=.76;break;
     case 'jump':
       // Outside the barrier the ray below the lens misses the deck.
       // Rise before touchdown so the near edge stays below the car.
-      forward=-6+10*u;side=13;h=4-2.5*sin(PI*u);lead=1;fov=.75;break;
+      forward=-6+10*u;side=13;h=3.7-2*sin(PI*u);lead=1;fov=.75;break;
     case 'wheel': forward=-4.5;side=-3+u;h=.32;lead=.7;fov=.92;break;
     case 'mine': forward=-12;side=2;h=2.8;lead=-3;fov=.88;break;
     case 'rush': forward=-6;side=1.6-3*u;h=1.35;lead=3;fov=1.03+.23*u;break;
@@ -101,7 +124,7 @@ function trailerCamera(r,slot,view,u,dt,cut,state){
     }
     default: forward=-9;side=-2+3*u;h=4;lead=4;fov=.95;
   }
-  if(C[o+C_DEAD]){h+=u*4;fov+=.2*u;}
+  if(C[o+C_DEAD] && view!=='blast'){h+=u*4;fov+=.2*u;}
   const ex=x+c*forward-s*side,ey=y+s*forward+c*side;
   let ez=z+h;
   if(trackRay(tr,ex,ey,z+6,0,0,-1,14,-1)) ez=max(ez,z+6-TR_HIT[0]+(abs(side)>7?2:.85));
@@ -140,7 +163,7 @@ async function trailerOpen(){
     back.style.pointerEvents=time<reveal?'auto':'none';
     if(time>=60){ close();return; }
     if(time>=56){
-      if(last){ audioCarStop(); audioBoom(1.3); last=null; }
+      if(last){ audioCarStop(); last=null; }
       slate('RIFFSHIFT','INTERPLANETARY COMBAT RACING',(time-56)/4);
       return;
     }
@@ -149,18 +172,21 @@ async function trailerOpen(){
     if(index!==reel){
       reel=index; last=null; event=0; audioCarStop();
       if(index){ audioBoom(.9); skyRound=film.clip.division; sceneTrack(r.track); }
+      // Decode the next backdrop while the current race is on screen.
+      const next=films[index+1];
+      if(next) panoSet(next.clip.planet,next.clip.division);
     }
     if(time<shots[0][0]){
-      slate(text,'RIFFSHIFT   /   0'+(index+1),(time-start)/1.6);
+      slate(text,PLANETS[r.track.planet].name.toUpperCase(),(time-start)/(shots[0][0]-start));
       return;
     }
     card.style.display='none';
     const j=shots.findLastIndex(s=>s[0]<=time), shot=shots[j];
-    const [begin,offset,rate,slot,view]=shot, cut=last!==shot;
+    const [begin,offset,rate,slot,view,projectile]=shot, cut=last!==shot;
     const until=shots[j+1]?.[0]??TRAILER_REELS[index+1]?.start??56;
     const tick=RACE_COUNT+(offset+(time-begin)*rate)*SIM_HZ;
     film.sample(tick,dt*rate,cut);
-    const eye=trailerCamera(r,slot,view,(time-begin)/(until-begin),dt,cut,camera);
+    const eye=trailerCamera(r,slot,view,(time-begin)/(until-begin),dt,cut,camera,projectile);
     last=shot;
     simTime+=dt*rate;
     sceneDraw(eye,r,r.cars,tick<RACE_COUNT?floor(tick*6/RACE_COUNT):tick<RACE_COUNT+60?6:0,simTime);
@@ -168,9 +194,10 @@ async function trailerOpen(){
     while(event<events.length && events[event][0]<=tick){
       const [when,e,i,v]=events[event++];
       if(when<tick-max(2,dt*rate*SIM_HZ))continue;
-      if(EV_BOOMS[e])audioBoom(EV_BOOMS[e]);
+      if(EV_BOOMS[e])combatPlay(EV_BOOMS[e]);
+      else if(i===slot && e===EV_SHOT)combatShot(r.desc[i],v);
       else if(i===slot && e===EV_KNOCK)audioKnock(v);
-      else if((i===slot||e===EV_GO||e===EV_COUNT)&&EV_TONES[e])audioTone(...EV_TONES[e]);
+      else if(i===slot||e===EV_GO||e===EV_COUNT)raceCue(e);
     }
     const o=slot*CAR_N,C=r.cars;
     audioFrame(C[o+C_RPM]/r.desc[slot].maxRPM,1,hypot(C[o+C_VX],C[o+C_VY]),C[o+C_SLIP],C[o+C_FLAGS]&1,!C[o+C_DEAD],film.clip.types[slot]);

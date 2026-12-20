@@ -471,7 +471,7 @@ const WALL_LEVER = 0.3, WALL_TURN = 3 * D2R; // knock lever share, nose turn at 
 const WALL_FAST = 16, WALL_HARD = 8, WALL_HURT = 5, WALL_MU = 0.5, WALL_GRIND = 0.08, WALL_DENT = 0.03, WALL_SCRAPE = 0.012;
 // lose grip briefly and spin once (rrr3d GameCar::LockClutch)
 function carClutch(race, ci, strength, time = 0.38) { const C = race.cars, o = ci * CAR_N; if (race.desc[ci].clutchImmunity || C[o + C_CLUTCH] > 0) return; C[o + C_CLUTCH] = time; C[o + C_SPIN] = race.desc[ci].skidOnly ? 0 : strength; }
-// island half width beside a point, 0 outside its length; the tile goes to ISLE_AT
+// island half width beside a point, 0 outside its length. The tile goes to ISLE_AT
 let ISLE_AT = 0;
 function islandHalf(tr, hint, x, y) {
   for (let t = hint - 1; t <= hint + 1; t++) {
@@ -484,7 +484,7 @@ function islandHalf(tr, hint, x, y) {
 const ISLE_SLIDE = 1.5; // sideways speed given to a floor resting on a deck edge
 const ISLE_STEP = 0.3, ISLE_DEEP = 1.5, ISLE_LIFT = 0.25; // floor height that counts as on the deck, deepest side contact, rise of a floor already carried by the deck
 const RAIL_FACE = 0.05, RAIL_IN = 0.24, RAIL_OUT = 0.97, RAIL_SINK = 0.3; // for a floor higher than the rail: depth where the face is met, the top's near and far edge beyond the road edge, deepest rest on the top
-// height of the rail under a point beyond the road edge, -Infinity off the rail; its normal goes to RAIL_N
+// height of the rail under a point beyond the road edge, -Infinity off the rail. Its normal goes to RAIL_N
 const RAIL_N = [0, 0, 1];
 function railZ(tr, hint, x, y, high) {
   const q = tr.quad;

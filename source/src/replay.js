@@ -29,11 +29,21 @@ function replayMoment(rec, kind, rival = -1, points = REPLAY_POINTS[kind], tick 
   const last = rec.race.cars[C_LAPS] >= rec.race.laps;
   rec.moments.push({ kind, rival, tick, points: points > 0 && last ? points * REPLAY_LAST : points });
 }
+// Use the same weapon priority as shotFire. Old recordings have 0 (main gun).
+function shotMount(r,prev,i){
+  const o=i*CAR_N;
+  if(r.cars[o+C_GUN]<prev[o+C_GUN])return 0;
+  for(let j=0;j<(r.desc[i].extras?.length||0);j++){
+    const a=o+C_EXTRA+2*j;
+    if(r.cars[a]<prev[a])return j+1;
+  }
+  return 0;
+}
 // One step of the race, called before the game reads its events.
 function replayTick(prev) {
   const rec = replayRec, r = rec.race, C = r.cars; if (r.tick < RACE_COUNT) return;
   const fin = C[C_FIN] >= 0 && prev[C_FIN] < 0, over = C[C_FIN] >= 0 && !fin;
-  raceEvents(r, prev, -1, (e, i, v) => rec.events.push([r.tick, e, i, v]));
+  raceEvents(r, prev, -1, (e, i, v) => rec.events.push([r.tick, e, i, e===EV_SHOT ? shotMount(r,prev,i) : v]));
   const old = r.tick - REPLAY_SPAN - REPLAY_TAIL - REPLAY_EVERY;
   while (rec.events.length && rec.events[0][0] < old) rec.events.shift();
   while (rec.moments.length && rec.moments[0].tick < old) rec.moments.shift();
@@ -351,7 +361,9 @@ function replayPlayer(clip, directed = false) {
   function sound() {
     for (; event < clip.events.length && clip.events[event][0] <= at; event++) {
       const [, e, i, v] = clip.events[event];
-      if (EV_BOOMS[e]) audioBoom(EV_BOOMS[e]); else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0 && EV_TONES[e]) audioTone(EV_TONES[e][0], EV_TONES[e][1]);
+      if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e]);
+      else if (i === 0 && e === EV_SHOT) combatShot(race.desc[i],v);
+      else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0) raceCue(e);
     }
     audioFrame(C[C_RPM] / race.desc[0].maxRPM, race.brakes[0] || C[C_FIN] >= 0 ? 0 : 1, hypot(C[C_VX], C[C_VY]), max(C[C_SLIP], C[C_SLIP + 1], C[C_SLIP + 2], C[C_SLIP + 3]), C[C_FLAGS] & 1, C[C_DEAD] === 0, clip.types[0]);
   }

@@ -11,6 +11,9 @@ __pycache__/
 /rubik.woff2
 /teko.woff2
 
+# local sound previews
+/sound-test.html
+
 # music
 /mp3/*
 !/mp3/README.md
