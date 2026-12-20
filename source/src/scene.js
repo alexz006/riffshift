@@ -19,7 +19,7 @@ const tSun = tex(max(SH_N, 1), max(SH_N, 1), DEPTH, TU.RENDER_ATTACHMENT | TU.TE
 // Painted horizon panorama, loaded in three sizes from sky<planet>.js, x.js, a.js + b.js
 // Road style per planet, ?road=N overrides
 const ROAD_Q = QS.get('road'), roadStyle = (p) => ROAD_Q !== null ? +ROAD_Q | 0 : PLANETS[p].road | 0;
-const PANO = { mojave: [0.1666, 0.7854, 0.25, 0.133, 0.075, 28, 2.2, 0.156, 0.073, 0.034, 0.0013, 0.52], cinder: [0.4366, 0.7854, 0.332, 0.18, 0.097, 28, 2.2, 0.143, 0.059, 0.031, 0.0013, 0.52], brine: [0.4437, 0.7854, 0.332, 0.406, 0.407, 28, 2.2, 0.124, 0.19, 0.197, 0.0013, 0.5], brine2: [0.4394, 0.7854, 0.394, 0.453, 0.449, 28, 2.2, 0.109, 0.15, 0.151, 0.0013, 0.5], verdigris: [0.3647, 0.7854, 0.282, 0.296, 0.197, 28, 2.2, 0.112, 0.147, 0.09, 0.0013, 0.51], verdigris2: [0.35, 0.7854, 0.201, 0.205, 0.135, 28, 2.2, 0.107, 0.134, 0.082, 0.0013, 0.51], cinder2: [0.3706, 0.7854, 0.233, 0.115, 0.068, 28, 2.2, 0.093, 0.031, 0.016, 0.0013, 0.5], ashfall: [0.4114, 0.7854, 0.014, 0.02, 0.046, 28, 2.2, 0.003, 0.006, 0.014, 0.0013, 0.5], ashfall2: [0.3664, 0.7854, 0.017, 0.022, 0.052, 28, 2.2, 0.004, 0.007, 0.015, 0.0013, 0.5], mojave2: [0.1894, 0.7854, 0.27, 0.147, 0.077, 28, 2.2, 0.195, 0.087, 0.034, 0.0013, 0.52], umbra: [0.1394, 0.7854, 0.07, 0.013, 0.007, 28, 2.2, 0.101, 0.012, 0.005, 0.0013, 0.5], umbra2: [0.2338, 0.7854, 0.101, 0.025, 0.018, 28, 2.2, 0.081, 0.011, 0.006, 0.0013, 0.5] }, panos = {};
+const PANO = { mojave: [0.1744, 0.7854, 0.314, 0.157, 0.072, 28, 2.2, 0.218, 0.094, 0.037, 0.0013, 0.55], cinder: [0.4366, 0.7854, 0.332, 0.18, 0.097, 28, 2.2, 0.143, 0.059, 0.031, 0.0013, 0.52], brine: [0.4437, 0.7854, 0.332, 0.406, 0.407, 28, 2.2, 0.124, 0.19, 0.197, 0.0013, 0.5], brine2: [0.4394, 0.7854, 0.394, 0.453, 0.449, 28, 2.2, 0.109, 0.15, 0.151, 0.0013, 0.5], verdigris: [0.3647, 0.7854, 0.282, 0.296, 0.197, 28, 2.2, 0.112, 0.147, 0.09, 0.0013, 0.51], verdigris2: [0.35, 0.7854, 0.201, 0.205, 0.135, 28, 2.2, 0.107, 0.134, 0.082, 0.0013, 0.51], cinder2: [0.3706, 0.7854, 0.233, 0.115, 0.068, 28, 2.2, 0.093, 0.031, 0.016, 0.0013, 0.5], ashfall: [0.4114, 0.7854, 0.014, 0.02, 0.046, 28, 2.2, 0.003, 0.006, 0.014, 0.0013, 0.5], ashfall2: [0.3664, 0.7854, 0.017, 0.022, 0.052, 28, 2.2, 0.004, 0.007, 0.015, 0.0013, 0.5], mojave2: [0.1894, 0.7854, 0.27, 0.147, 0.077, 28, 2.2, 0.195, 0.087, 0.034, 0.0013, 0.52], umbra: [0.1394, 0.7854, 0.07, 0.013, 0.007, 28, 2.2, 0.101, 0.012, 0.005, 0.0013, 0.5], umbra2: [0.2338, 0.7854, 0.101, 0.025, 0.018, 28, 2.2, 0.081, 0.011, 0.006, 0.0013, 0.5] }, panos = {};
 // PANO: horizon params from tools/backdrop/pack.py, PANO_DEEP: deep mist colours, PANO_MIST: mist fade start under the lowest road and span, m
 const PANO_MIST = { umbra: [10, 55], umbra2: [10, 55], verdigris: [8, 60], verdigris2: [8, 60] };
 const PANO_DEEP = { umbra: [.144,.017,.007], umbra2: [.115,.016,.009], mojave2: [0.278, 0.124, 0.049, 0.0011], mojave: [0.255, 0.125, 0.063, 0.0011], brine: [0.56, 0.63, 0.64], brine2: [0.58, 0.63, 0.63], verdigris: [0.56, 0.63, 0.53], verdigris2: [0.56, 0.63, 0.53], ashfall: [0.06, 0.06, 0.13], ashfall2: [0.06, 0.06, 0.13] }; // 4th: mist density
@@ -75,9 +75,10 @@ const shadowPipe = (label, entry, buffers) => RP({ label, layout: shadowLay, ver
 const postPipe = (label, code, format, blend) => { const m = mod(code, label); return RP({ label, layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format, blend }] } }); };
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 await say('Compiling shaders', 0.55, 2500);
-const [pSky, pGround, pRoad, pWall, pMesh, pShMesh, pShPlain, pBloom0, pBloomD, pBloomU, pComp, pHalf] = await Promise.all([
+const [pSky, pGround, pRoad, pWall, pMesh, pShMesh, pShPlain, pShGround, pBloom0, pBloomD, pBloomU, pComp, pHalf] = await Promise.all([
   scenePipe('sky', SKY_WGSL, [], { sky: 1 }), scenePipe('ground', TERRAIN_WGSL, VB_GROUND), scenePipe('road', ROAD_WGSL, VB_PLAIN), scenePipe('walls', WALL_WGSL, VB_PLAIN), scenePipe('cars', MESH_WGSL, VB_MESH, { cull: 'back' }),
   SH_N ? shadowPipe('shadow of cars', 'vsMesh', VB_MESH) : null, SH_N ? shadowPipe('shadow of walls', 'vsPlain', [{ arrayStride: 44, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }]) : null,
+  SH_N ? shadowPipe('shadow of terrain', 'vsPlain', VB_GROUND) : null,
   postPipe('glow first', BLOOM_FIRST, HDR), postPipe('glow down', BLOOM_DOWN, HDR), postPipe('glow up', BLOOM_UP, HDR, ADD), postPipe('tone', COMPOSITE_WGSL, FMT), postPipe('half size', HALF_WGSL, 'rgba8unorm-srgb')]);
 
 // ---- render targets, rebuilt on resize
@@ -188,7 +189,8 @@ function* sceneParts(tr) {
     const road = roadMesh(tr); made.push(road); yield;
     const wall = wallMesh(tr, groundSink(tr) + 1.6, style); made.push(wall); yield;
     const smoke = style && style !== 5 && FX_SMOKE ? smokeMesh(tr, wall, PANO_MIST[PV(tr.planet)] ? (tr.lo ??= Math.min(...tr.pz)) - PANO_MIST[PV(tr.planet)][0] : null) : null;
-    meshDrop([gRoad, gWall, gGround, gSmoke]); gGround = null; gRoad = road; gWall = wall; gSmoke = smoke; done = true;
+    const ground = PV(tr.planet) === 'mojave' ? groundMesh(tr, true) : null;
+    meshDrop([gRoad, gWall, gGround, gSmoke]); gGround = ground; gRoad = road; gWall = wall; gSmoke = smoke; done = true;
   } finally { if (!done) meshDrop(made); }
   const a = atan2(tr.dy[0], tr.dx[0]) / 2; mat4Pose(gateM, 0, tr.px[0], tr.py[0], tr.pz[0], 0, 0, sin(a), cos(a));
 }
@@ -447,7 +449,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   frameF.set(mVP, 0); frameF.set(mIVP, 16); frameF.set(mSun, 32);
   frameF.set([cam.ex, cam.ey, cam.ez, time, SUN[0], SUN[1], SUN[2], SH_N && !cam.shotsOnly ? 1 : 0, SUN_COL[0], SUN_COL[1], SUN_COL[2], 1 / max(SH_N, 1), 0.00055, 1, 0.7, lamps,
     tr.len, 0, 0, tr.hw], 48);
-  { const PL = PLANETS[tr.planet]; frameF.set(PL.sun, 56); frameF.set(tr.marks, 68); frameF.set(PL.hor, 76); frameF.set(PL.zen, 80); frameF.set(PL.soil, 84); frameF[100] = roadStyle(tr.planet); frameF[103] = PL.night || 0; frameF[66] = PL.road === 5 ? (tr.lo ??= Math.min(...tr.pz)) - MOJAVE_DUST_DEPTH : 0; { const P = PANO[panoOn === tr.planet ? PV(panoOn) : -1]; frameF.set(P ? [P[11], P[0], P[1], panos[PV(panoOn)].split, P[2], P[3], P[4], P[5], ...(PANO_DEEP[PV(panoOn)] || [P[7], P[8], P[9]]).slice(0, 3), (PANO_DEEP[PV(panoOn)] || [])[3] ?? P[10]] : [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 88); if (P) frameF[60] *= P[6]; if (P && PLANETS[tr.planet].dust) frameF[60] = PLANETS[tr.planet].dust; const M = P && PANO_MIST[PV(panoOn)]; frameF[101] = M ? (tr.lo ??= Math.min(...tr.pz)) - M[0] : 0; frameF[102] = M ? M[1] : 0; } } // planet light, sky, land, jump paint
+  { const PL = PLANETS[tr.planet]; frameF.set(PL.sun, 56); frameF.set(tr.marks, 68); frameF.set(PL.hor, 76); frameF.set(PL.zen, 80); frameF.set(PL.soil, 84); frameF[87] = PV(tr.planet) === 'mojave' ? 1 : 0; frameF[100] = roadStyle(tr.planet); frameF[103] = PL.night || 0; frameF[66] = PL.road === 5 ? (tr.lo ??= Math.min(...tr.pz)) - MOJAVE_DUST_DEPTH : 0; { const P = PANO[panoOn === tr.planet ? PV(panoOn) : -1]; frameF.set(P ? [P[11], P[0], P[1], panos[PV(panoOn)].split, P[2], P[3], P[4], P[5], ...(PANO_DEEP[PV(panoOn)] || [P[7], P[8], P[9]]).slice(0, 3), (PANO_DEEP[PV(panoOn)] || [])[3] ?? P[10]] : [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 88); if (P) frameF[60] *= P[6]; if (P && PLANETS[tr.planet].dust) frameF[60] = PLANETS[tr.planet].dust; const M = P && PANO_MIST[PV(panoOn)]; frameF[101] = M ? (tr.lo ??= Math.min(...tr.pz)) - M[0] : 0; frameF[102] = M ? M[1] : 0; } } // planet light, sky, land, jump paint
   // Paint pads in road coordinates. The mesh runs from left (-1) to right (+1).
   for (let a = 0, T = tr.items; a < T.length; a += ITEM_N) {
     if (T[a] !== IT_PAD && T[a] !== IT_BACK || race.items?.[a / ITEM_N] > 0) continue;
@@ -707,6 +709,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     p.setBindGroup(0, shadowBG);
     p.setPipeline(pShMesh); drawMeshes(p);
     p.setPipeline(pShPlain); drawPlain(p, gWall); drawPlain(p, gRoad); // road casts shadow too
+    if (gGround && frameF[87]) { p.setPipeline(pShGround); drawPlain(p, gGround); }
     p.end();
   }
   {
@@ -719,7 +722,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     if (!cam.shotsOnly) {
       p.setPipeline(pWall); drawPlain(p, gWall);
       p.setPipeline(pRoad); drawPlain(p, gRoad);
-      if (!PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawPlain(p, gGround); } // no ground under a painted horizon
+      if (gGround || !PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawPlain(p, gGround); }
       p.setPipeline(pSky); p.draw(3);
     }
     p.end();

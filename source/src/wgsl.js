@@ -10,7 +10,7 @@ struct Frame {
   trk: vec4f,     /* lap length, pad count, dust reference height, road half width */
   jmp: array<vec4f, 2>, /* four jumps: rise start and lip, m from start */
   hor: vec4f, zen: vec4f, /* sky at horizon and zenith */
-  soil: vec4f,    /* land tint */
+  soil: vec4f,    /* land tint; w: NeoMojara basin */
   pano: vec4f,    /* panorama: horizon v (0 none), left edge turns, half height tan, 1 if two halves */
   pfog: vec4f,    /* abyss mist top colour, depth of its top under the road */
   pdeep: vec4f,   /* deep mist colour, max density per m */
@@ -109,6 +109,7 @@ fn skyPano(d: vec3f) -> vec3f {
   var c = panoTex(b);
   { let l = dot(c, vec3f(.3, .6, .1)); c *= 1.1 + 1.3 * l * l * l * l; } /* brighten highlights */
   c = mix(skyBase(d), c, smoothstep(-.3, 0., b.y));
+  if (F.soil.w > .5) { return c; }
   let m = mist(d, 1700., 1.);
   if (F.sty.x == 5.) { return riftDust(d, m.rgb + m.a * c); }
   return m.rgb + m.a * c;
@@ -131,6 +132,12 @@ fn sky(d: vec3f) -> vec3f {
 /* NeoMojara: canyon light through a dust layer below the track. */
 fn canyonHaze(c: vec3f, d: vec3f, dist: f32) -> vec3f {
   let b = panoUV(d);
+  if (F.soil.w > .5) {
+    let mid = F.eye.xyz + d * (.5 * dist);
+    let dust = (1. - smoothstep(0., 13., mid.z)) * vnoise(mid.xy * .022 + vec2f(F.eye.w * .13, 0.));
+    let air = mix(F.pfog.rgb, vec3f(.76,.44,.2), dust * .6);
+    return mix(c, air, 1. - exp(-max(0., dist - 16.) * F.fog.x * (.55 + dust)));
+  }
   let uv = vec2f(b.x, clamp(b.y, F.pano.x - .06, F.pano.x + .26));
   let local = .5 * panoTexL(uv, 5.) + .25 * (panoTexL(uv + vec2f(.012,.024), 5.) + panoTexL(uv - vec2f(.012,.024), 5.));
   /* Limit the solar disc and bright sky on shaded rock. */
@@ -210,7 +217,11 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   /* near sand ripples */
   let rp = p * mat2x2f(.8, -.6, .6, .8) + vec2f(fbm(p * .05) * 9., 0.);
   let rip = sin(rp.x * 3.1) * near * .09;
-  let steep = smoothstep(.80, .62, n.z);
+  let steep = 1. - smoothstep(.62, .80, n.z);
+  if (F.soil.w > .5) {
+    let face = normalize(cross(dpdy(i.wp), dpdx(i.wp)));
+    n = normalize(mix(n, face * sign(dot(face,n)), steep * .62));
+  }
   n = normalize(n + vec3f(.8, -.6, 0.) * rip * (1. - steep) + vec3f(vnoise(p * 2.1) - .5, vnoise(p * 2.1 + 31.) - .5, 0.) * .22 * near);
   let sand = mix(vec3f(.52, .25, .13), vec3f(.70, .40, .21), big) * (.86 + .28 * fine);
   let band = mix(.5, .5 + .5 * sin(i.wp.z * .9 + fbm(p * .03) * 9.), 1. - smoothstep(150., 500., dist));
@@ -220,6 +231,14 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   let st = smoothstep(.84, .9, vnoise(p * 3.3)) * near; alb = mix(alb, vec3f(.24, .13, .09), st * .5);
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, mix(.95, .8, steep), 0., sh, 1.);
+  if (F.soil.w > .5 && F.pano.x > 0.) {
+    let strata = .5 + .5 * sin(i.wp.z * 5. + big * 14. + fine * 1.4);
+    c *= mix(vec3f(.72,.83,1.08), vec3f(.66,.53,.58) * (.8 + .26 * strata), steep);
+    c *= .38 + .62 * smoothstep(-16., -2., i.wp.z);
+    let ground = haze(c, i.wp);
+    if (dist < 170.) { return vec4f(ground, 1.); }
+    return vec4f(mix(ground, skyPano(-v), smoothstep(170., 410., dist)), 1.);
+  }
   return vec4f(haze(c, i.wp), 1.);
 }`;
 
