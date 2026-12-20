@@ -6,11 +6,11 @@ let bad = 0; const check = (ok, name, note = '') => { console.log(`${ok ? 'PASS'
 const src = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8'), audio = src('audio.js');
 const classes = (s = '') => { const c = new Set(s.split(' ').filter(Boolean)); return { contains: (x) => c.has(x), add: (x) => c.add(x), remove: (x) => c.delete(x), set: (x) => { c.clear(); x.split(' ').filter(Boolean).forEach((y) => c.add(y)); } }; };
 const node = (a, x, y, w = 100, h = 40, more = {}) => { const e = { tagName: 'BUTTON', dataset: a === undefined ? {} : { a }, id: '', disabled: false, classList: classes(more.cls), clicks: 0, focused: 0, getBoundingClientRect: () => ({ left: x, top: y, right: x + w, bottom: y + h, width: w }), closest: () => null, click() { e.clicks++; log.push(a || e.id); }, focus() { e.focused++; }, dispatchEvent: () => { log.push('input ' + e.value); }, ...more }; delete e.cls; return e; };
-const log = [], sounds = [], on = {}, body = { classList: classes('k') }; let pads = [], T = 1000;
+const log = [], sounds = [], on = {}, body = { classList: classes('k') }; let pads = [], T = 1000, focus = true;
 const scope = (id) => ({ id, list: [], addEventListener() {}, querySelectorAll() { return this.list; }, querySelector(q) { return this.list.find((e) => q === '.cur' ? e.classList.contains('cur') : e.dataset.a === q.slice(9, -2)) || null; } });
 const cg = scope('cg'), f = scope('f'), fm = node(undefined, 0, 0, 100, 40, { id: 'fm' });
 const store = {}, env = { ...sim, structuredClone, keep: (k, v) => { store[k] = v; }, cTop: (t) => t, cBtn: (a, t) => `[${a}|${t}]`, campDraw() {}, kept: (k, d) => store[k] ?? d, Math, hypot: Math.hypot, body, console, performance: { now: () => T }, navigator: { getGamepads: () => pads }, Event: class {}, $: (id) => ({ cg, f, fm })[id], addEventListener: (n, h) => { (on[n] ??= []).push(h); },
-  document: { hidden: false, activeElement: body, addEventListener() {}, querySelectorAll: () => [...cg.list, ...f.list].filter((e) => e.classList.contains('cur')) }, race: { desc: [{ steerSpeed: 4 }], cars: new Float64Array(sim.CAR_N) } };
+  document: { hidden: false, hasFocus: () => focus, activeElement: body, addEventListener() {}, querySelectorAll: () => [...cg.list, ...f.list].filter((e) => e.classList.contains('cur')) }, race: { desc: [{ steerSpeed: 4 }], cars: new Float64Array(sim.CAR_N) } };
 const g = runInNewContext(`let campScr = 'main', mainSee = '', held = false; const uiSound = (n) => SOUNDS.push(n), touchOn = false, touchShow = () => {};\n${src('keys.js')}\n${src('input.js')}\n${src('menunav.js')}\n;({ padFrame, navSync, inputKeys, KEY_ONCE, screen: (s) => { campScr = s; }, hold: (v) => { held = v; }, layout: (v) => { optPad = v; padOwn = null; }, keysAct, keysDraw, keyTable, padTable, wait: () => keyWait, note: () => keyNote, load: () => [keysLoad('scrapKeys', KEYS_STD, (c) => typeof c === 'string'), keysLoad('scrapPadBtn', PADS.modern.keys, Number.isInteger)] })`, { ...env, SOUNDS: sounds });
 g.KEY_ONCE.Escape = () => log.push('Escape'); g.KEY_ONCE.cam = () => log.push('KeyC'); g.KEY_ONCE.Enter = () => log.push('old Enter');
 const cur = () => { g.navSync(); const e = [...cg.list, ...f.list].filter((x) => x.classList.contains('cur')); return e.length === 1 ? e[0].dataset.a || e[0].id : e.length + ' marks'; };
@@ -101,6 +101,14 @@ for (const from of ['mp', 'mpmake', 'mplist']) {
   await q.go(); await turns(); let asked = 0; const html = q.html(), told = s.scr === 'mp' && /class=alarm>RESTART/.test(html) && s.timers.length === 1; asked = s.timers.length; s.up = true; s.timers.splice(0).forEach((x) => x()); await turns();
   check(told && q.msg() === 'The server is back', 'a restart at the entry from ' + from + ': red notice, then the server is back', told ? q.msg() : s.scr + ', ' + asked);
 }
+// ---- window out of focus
+body.classList.set('k'); cg.list = menu(); g.screen('main'); frame(pad()); T += 2000; key('ArrowDown'); const at = cur(); take(log);
+focus = false; frame(pad([13])); frame(pad()); frame(pad([0])); frame(pad()); check(cur() === at && !log.length, 'out of focus the gamepad does nothing in a menu', cur() + ' ' + log);
+frame(pad([0, 13])); focus = true; frame(pad([0, 13])); frame(pad([0, 13]), 500); check(cur() === at && !log.length, 'buttons held at the return wait for a release', cur() + ' ' + log);
+frame(pad()); frame(pad([13])); check(cur() !== at && !log.length, 'after a release the gamepad works again', cur());
+body.classList.set('g'); frame(pad()); frame(pad([0])); g.inputKeys(out); const gas = out[0]; focus = false; frame(pad([0])); g.inputKeys(out); check(gas === sim.IN_ACCEL && out[0] === 0, 'out of focus the gamepad does not drive', gas + ' ' + out[0]);
+focus = true; frame(pad([0, 2])); g.inputKeys(out); check(out[0] === sim.IN_ACCEL, 'at the return the throttle resumes and held fire waits', out[0]);
+frame(pad([0])); frame(pad([0, 2])); g.inputKeys(out); check(out[0] === (sim.IN_ACCEL | sim.IN_FIRE), 'fire works after a release', out[0]);
 // ---- sounds
 const uiWave = runInNewContext(audio.slice(audio.indexOf('const UI_LEN'), audio.indexOf('const uiBuf')) + '\nuiWave', { ...sim, Math, Float32Array });
 for (const n of ['choice', 'selected', 'car']) { const w = uiWave(n, 48000), top = Math.max(...w.map(Math.abs)), end = Math.max(...w.slice(-240).map(Math.abs)); check(w.every(Number.isFinite) && top > 0.1 && top < 0.5 && Math.abs(w[0]) < 0.01 && end < 0.002, n + ' is a clean short sound', `peak ${top.toFixed(2)}, ${(w.length / 48).toFixed(0)} ms`); }

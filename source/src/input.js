@@ -36,7 +36,7 @@ addEventListener('blur', keysDrop); addEventListener('pagehide', keysDrop);
 document.addEventListener('visibilitychange', () => { if (document.hidden) keysDrop(); });
 let me = 0; // the player's car
 // Gamepad used last. Other layouts by the same button numbers, hat from axis 9.
-let pad = null, padId = -1, padOld = 0, padBlock = 0; const padFree = {};
+let pad = null, padId = -1, padOld = 0, padBlock = 0, padAway = false, padDir = ''; const padFree = {};
 let gasAt = -1e9, gasTwice = false; // the throttle pressed twice boosts
 function gasTap(t) { if (t - gasAt < 300) { gasTwice = true; gasAt = -1e9; } else gasAt = t; }
 function padRead(p) {
@@ -51,17 +51,25 @@ function padRead(p) {
   return { x, mask, dir, std, v: b };
 }
 // once a frame: menus, pause and camera
+// no gamepad input while the window is hidden or out of focus
+function padDrop() { pad = null; padOld = padBlock = 0; padAway = true; gasAt = -1e9; gasTwice = false; navHold('', performance.now()); }
+addEventListener('blur', padDrop); addEventListener('pagehide', padDrop);
+document.addEventListener('visibilitychange', () => { if (document.hidden) padDrop(); });
 function padFrame(t) {
+  if (document.hidden || !document.hasFocus()) return padDrop();
   const list = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter((p) => p && p.connected), got = list.map((p) => [p, padRead(p)]);
   for (const i in padFree) if (!list.some((p) => p.index === +i)) delete padFree[i]; // a new device proves its rest anew
   for (const [p, r] of got) if (r.mask || r.dir) { padId = p.index; break; }
   const own = got.find(([p]) => p.index === padId) || got.find(([p]) => p.mapping === 'standard') || got[0]; pad = own ? own[1] : null;
-  const mask = pad ? pad.mask : 0, hit = mask & ~padOld; padOld = mask;
+  const mask = pad ? pad.mask : 0; let dir = pad ? pad.dir : '';
+  if (padAway) { padAway = false; padOld = mask; padDir = dir; padBlock = mask & padBits('fire', 'mine', 'boost'); }
+  if (dir === padDir) dir = ''; else padDir = '';
+  const hit = mask & ~padOld; padOld = mask;
   if (body.classList.contains('g') && !body.classList.contains('f')) {
     padBlock &= mask; if (hit) touchShow(false);
     if (hit & padBits('gas')) gasTap(t);
     if (hit & padBits('pause')) KEY_ONCE.Escape(); else if (hit & padBits('cam')) KEY_ONCE.cam();
-  } else { gasTwice = false; gasAt = -1e9; padBlock = mask & padBits('fire', 'mine', 'boost'); if (keyWait) { keysPad(hit); navHold(pad ? pad.dir : '', t); } else menuPad(pad ? pad.dir : '', hit, t); } // ignore buttons held since the menu
+  } else { gasTwice = false; gasAt = -1e9; padBlock = mask & padBits('fire', 'mine', 'boost'); if (keyWait) { keysPad(hit); navHold(dir, t); } else menuPad(dir, hit, t); } // ignore buttons held since the menu
 }
 // Constant steering rate at a given speed.
 function digitalSteer(direction, car, state) {
