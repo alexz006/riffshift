@@ -6,7 +6,7 @@ import { performance } from 'node:perf_hooks';
 import * as S from '../../server/sim.mjs';
 
 const source = readFileSync(new URL('../src/replay.js', import.meta.url), 'utf8');
-const R = runInNewContext(source + '\n({ replayStart, replayTick, replayTake, replayRest, replayBeats, replayPlayer, on: () => replayRec })', { ...S, Math, Float32Array, Uint8Array, Int32Array, simTime:0, sceneDraw(){}, carSit(){} });
+const R = runInNewContext(source + '\n({ replayStart, replayTick, replayTake, replayRest, replayBeats, replayPlayer, on: () => replayRec })', { ...S, Math, Float32Array, Uint8Array, Int32Array, simTime:0, sceneDraw(){}, combatEar(){}, carSit(){} });
 const { CAR_N, RACE_COUNT } = S;
 // A campaign-like race with the autopilot for the player. after: steps driven past the finish.
 function drive(p, seed, { skill = 2, quit = 0, after = 130, place = -1 } = {}) {

@@ -55,7 +55,7 @@ async function trailerFilm(reel) {
   for(let i=0;i<count;i++){
     while(r.tick<i*REPLAY_EVERY){
       step();
-      raceEvents(r,prev,-1,(e,slot,value)=>events.push([r.tick,e,slot,value]));
+      raceEvents(r,prev,-1,(e,slot,value)=>events.push([r.tick,e,slot,value,...boomAt(r,e,slot)]));
     }
     ticks[i]=r.tick;
     for(let j=0,to=i*width;j<r.n;j++) to=replayPack(REPLAY_CAR,r.cars,j*CAR_N,cars,to);
@@ -189,15 +189,17 @@ async function trailerOpen(){
     const eye=trailerCamera(r,slot,view,(time-begin)/(until-begin),dt,cut,camera,projectile);
     last=shot;
     simTime+=dt*rate;
+    combatEar(eye);
     sceneDraw(eye,r,r.cars,tick<RACE_COUNT?floor(tick*6/RACE_COUNT):tick<RACE_COUNT+60?6:0,simTime);
     const events=film.clip.events;
     while(event<events.length && events[event][0]<=tick){
-      const [when,e,i,v]=events[event++];
+      const [when,e,i,v,x,y]=events[event++];
       if(when<tick-max(2,dt*rate*SIM_HZ))continue;
-      if(EV_BOOMS[e])combatPlay(EV_BOOMS[e]);
+      if(EV_BOOMS[e])combatPlay(EV_BOOMS[e],x,y);
       else if(i===slot && e===EV_SHOT)combatShot(r.desc[i],v);
       else if(i===slot && e===EV_KNOCK)audioKnock(v);
       else if(i===slot||e===EV_GO||e===EV_COUNT)raceCue(e);
+      else farCue(r,e,i,v);
     }
     const o=slot*CAR_N,C=r.cars;
     audioFrame(C[o+C_RPM]/r.desc[slot].maxRPM,1,hypot(C[o+C_VX],C[o+C_VY]),C[o+C_SLIP],C[o+C_FLAGS]&1,!C[o+C_DEAD],film.clip.types[slot]);

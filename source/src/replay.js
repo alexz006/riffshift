@@ -43,7 +43,7 @@ function shotMount(r,prev,i){
 function replayTick(prev) {
   const rec = replayRec, r = rec.race, C = r.cars; if (r.tick < RACE_COUNT) return;
   const fin = C[C_FIN] >= 0 && prev[C_FIN] < 0, over = C[C_FIN] >= 0 && !fin;
-  raceEvents(r, prev, -1, (e, i, v) => rec.events.push([r.tick, e, i, e===EV_SHOT ? shotMount(r,prev,i) : v]));
+  raceEvents(r, prev, -1, (e, i, v) => rec.events.push([r.tick, e, i, e===EV_SHOT ? shotMount(r,prev,i) : v, ...boomAt(r, e, i)]));
   const old = r.tick - REPLAY_SPAN - REPLAY_TAIL - REPLAY_EVERY;
   while (rec.events.length && rec.events[0][0] < old) rec.events.shift();
   while (rec.moments.length && rec.moments[0].tick < old) rec.moments.shift();
@@ -360,10 +360,10 @@ function replayPlayer(clip, directed = false) {
   }
   function sound() {
     for (; event < clip.events.length && clip.events[event][0] <= at; event++) {
-      const [, e, i, v] = clip.events[event];
-      if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e]);
+      const [, e, i, v, x, y] = clip.events[event];
+      if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], x, y);
       else if (i === 0 && e === EV_SHOT) combatShot(race.desc[i],v);
-      else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0) raceCue(e);
+      else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0) raceCue(e); else farCue(race, e, i, v);
     }
     audioFrame(C[C_RPM] / race.desc[0].maxRPM, race.brakes[0] || C[C_FIN] >= 0 ? 0 : 1, hypot(C[C_VX], C[C_VY]), max(C[C_SLIP], C[C_SLIP + 1], C[C_SLIP + 2], C[C_SLIP + 3]), C[C_FLAGS] & 1, C[C_DEAD] === 0, clip.types[0]);
   }
@@ -380,7 +380,7 @@ function replayPlayer(clip, directed = false) {
       const seconds = abs(at - clip.fin) / SIM_HZ;
       const ramp = clamp((seconds - .18) / .55, 0, 1);
       const step = dt * (.48 + .52 * ramp * ramp * (3 - 2 * ramp));
-      at = min(at + step * SIM_HZ, limit); simTime += step; seek(); blend(dt); look(dt); snap = false; sceneDraw(eye, race, C, 0, simTime); if (!quiet) sound();
+      at = min(at + step * SIM_HZ, limit); simTime += step; seek(); blend(dt); look(dt); snap = false; combatEar(eye); sceneDraw(eye, race, C, 0, simTime); if (!quiet) sound();
       return at < limit;
     },
   };

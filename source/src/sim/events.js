@@ -1,5 +1,10 @@
 // Events of one step, from the cars before and after it.
 const EV_KNOCK = 1, EV_MINE = 2, EV_SHOT = 3, EV_NITRO = 4, EV_BONUS = 5, EV_SHOT_BOOM = 6, EV_MINE_BOOM = 7, EV_COUNT = 8, EV_GO = 9, EV_WRECK = 10, EV_LAP = 11, EV_FINISH = 12;
+// Place of a burst or a wreck, empty for other events.
+function boomAt(R, e, i) {
+  const A = e === EV_SHOT_BOOM ? R.shots : e === EV_MINE_BOOM ? R.mines : e === EV_WRECK ? R.cars : null, q = i * (e === EV_SHOT_BOOM ? SHOT_N : e === EV_MINE_BOOM ? MINE_N : CAR_N);
+  return A ? [A[q], A[q + 1]] : [];
+}
 // Calls emit(kind, slot, value) for car `only`, or for every car when it is below 0.
 function raceEvents(race, prev, only, emit) {
   const C = race.cars, end = only < 0 ? race.n : only + 1;

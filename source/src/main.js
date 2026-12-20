@@ -130,8 +130,13 @@ function raceCue(e) {
   if (e === EV_MINE) audioMine();
   else if (EV_TONES[e]) audioTone(...EV_TONES[e]);
 }
+function farCue(R, e, i, v) {
+  const q = i * CAR_N, x = R.cars[q], y = R.cars[q + 1];
+  if (e === EV_KNOCK) audioKnock(v, x, y); else if (e === EV_SHOT) combatShot(R.desc[i], v, x, y); else if (e === EV_MINE) audioMine(x, y); else if (e === EV_WRECK && R === race) combatPlay(5, x, y);
+}
 function stepEvent(e, i, v) {
-  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e]);
+  if (i !== me && e !== EV_SHOT_BOOM && e !== EV_MINE_BOOM && e !== EV_COUNT && e !== EV_GO) return farCue(race, e, i, e === EV_SHOT ? shotMount(race, netOn() ? netSeen : prevCars, i) : v);
+  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], ...boomAt(race, e, i));
   else if (e === EV_SHOT) combatShot(race.desc[i], shotMount(race, netOn() ? netSeen : prevCars, i));
   if (e === EV_FINISH) { audioCarStop(); if (campOn) { campFinish(false); campShow('res'); } else { hudResult(race, me, voiceRace.reveals); body.classList.add('f'); } }
   raceCue(e);
@@ -244,7 +249,7 @@ function gameFrame(dt) {
       if (!netReady()) { simAcc = 0; break; }
       keysOut[2] = 255; inputKeys(keysOut); if (!netStep(keysOut[0] & NET_KEYS, keysOut[1], keysOut[2])) { simAcc = 0; break; }
       for (let i = 0; i < race.n; i++) race.brakes[i] = (net.p.btn[i] & (i === me ? IN_BRAKE | IN_BACK : IN_BACK)) && race.cars[i * CAR_N + C_GEAR] !== 0 ? 1 : 0;
-      voiceRace?.tick(netSeen); raceEvents(race, netSeen, me, netSoon); netSeen.set(race.cars);
+      voiceRace?.tick(netSeen); raceEvents(race, netSeen, -1, netSoon); netSeen.set(race.cars);
     } else {
     if (demo) { if (race.tick > 30) { simAcc -= SIM_DT; steps++; continue; } keysOut[0] = keysOut[1] = 0; } else { keysOut[2] = 255; inputKeys(keysOut); } // menu: cars stand on the grid
     btnA[0] = keysOut[0]; steerA[0] = keysOut[1]; levelA[0] = keysOut[2];
@@ -253,7 +258,7 @@ function gameFrame(dt) {
     race.brakes[0] = (keysOut[0] & (IN_BRAKE | IN_BACK)) && race.cars[C_GEAR] !== 0 ? 1 : 0;
     voiceRace?.tick(prevCars);
     if (replayRec) replayTick(prevCars);
-    if (!demo) raceEvents(race, prevCars, 0, stepEvent);
+    if (!demo) raceEvents(race, prevCars, -1, stepEvent);
     }
     simAcc -= SIM_DT; steps++;
     const C = race.cars, mo = me * CAR_N;
@@ -278,7 +283,7 @@ function gameFrame(dt) {
   camFrame(dt, drawCars, me);
   // start lights: a red per 0.5 s, then green for 2 s
   const lamps = demo ? 0 : race.tick < RACE_COUNT ? min(5, floor(race.tick / (RACE_COUNT / 6)) + 0) : race.tick < RACE_COUNT + 2 * SIM_HZ ? 6 : 0;
-  sceneDraw(cam, race, drawCars, lamps, simTime);
+  combatEar(cam); sceneDraw(cam, race, drawCars, lamps, simTime);
   if (!demo) {
     hudFrame(race, me, drawCars); hudNames(race, me, drawCars);
     const o = me * CAR_N, d = race.desc[me], sl = max(C[o + C_SLIP], C[o + C_SLIP + 1], C[o + C_SLIP + 2], C[o + C_SLIP + 3]);

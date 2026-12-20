@@ -215,27 +215,31 @@ function wallSound(rate){
   });
 }
 
-let knockBuffer, mineBuffer, knockUntil=0;
+let knockBuffer, mineBuffer;
+const knockUntil=[0,0];
 function cueBuffer(channels){
   const buffer=AC.createBuffer(channels.length,channels[0].length,44100);
   channels.forEach((data,i)=>buffer.copyToChannel(data,i));
   return buffer;
 }
-function playCue(buffer,level){
+function playCue(buffer,level,x,y){
+  const out=earOut(x,y);
+  if(!out)return;
   const src=AC.createBufferSource(), gain=AC.createGain();
   src.buffer=buffer;
-  gain.gain.value=level;
-  src.connect(gain).connect(combatBus);
+  gain.gain.value=level*out[1];
+  src.connect(gain).connect(out[0]);
   src.start();
 }
-function audioKnock(v) {
-  if (!AC || !optSound || v < 1.5 || AC.currentTime < knockUntil) return;
+function audioKnock(v,x,y) {
+  const far=x===undefined?0:1;
+  if (!AC || !optSound || v < 1.5 || AC.currentTime < knockUntil[far]) return;
   // One contact may report a knock on several consecutive simulation steps.
-  knockUntil=AC.currentTime+.075;
-  playCue(knockBuffer ??= cueBuffer(wallSound(44100)), .19*clamp(v/22,.08,1));
+  knockUntil[far]=AC.currentTime+.075;
+  playCue(knockBuffer ??= cueBuffer(wallSound(44100)), .19*clamp(v/22,.08,1),x,y);
 }
-function audioMine(){
-  if(AC && optSound) playCue(mineBuffer ??= cueBuffer([mineCue(44100)]), .78);
+function audioMine(x,y){
+  if(AC && optSound) playCue(mineBuffer ??= cueBuffer([mineCue(44100)]), .78,x,y);
 }
 // blast: falling thump and noise burst
 function audioBoom(lv) {

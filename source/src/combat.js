@@ -57,7 +57,7 @@ function combatWave(row,n,rate){
 }
 
 const combatGains=[.7,.76,.76,.32,.82,.93];
-const combatBuffers=[];
+const combatBuffers=[], EAR_NEAR=30, EAR_MIN=.25;
 let combatBus,combatTake=0;
 function combatStart(){
   combatBus=AC.createDynamicsCompressor();
@@ -91,17 +91,33 @@ function combatStart(){
     else combatBuffers.push(buffer);
   }
 }
-function combatPlay(row){
-  if(!AC || !optSound)return;
+// Listener: the point the camera looks at and its right-hand direction.
+let earX=0,earY=0,earRx=0,earRy=0;
+function combatEar(eye){
+  const fx=eye.tx-eye.ex, fy=eye.ty-eye.ey, l=Math.hypot(fx,fy)||1;
+  earX=eye.tx;earY=eye.ty;earRx=fy/l;earRy=-fx/l;
+}
+// Output node and level of a place.
+function earOut(x,y){
+  if(x===undefined)return [combatBus,1];
+  const dx=x-earX, dy=y-earY, d=Math.max(EAR_NEAR,Math.hypot(dx,dy));
+  const pan=AC.createStereoPanner();
+  pan.pan.value=.9*clamp((dx*earRx+dy*earRy)/d,-1,1);
+  pan.connect(combatBus);
+  return [pan,Math.max(EAR_MIN,Math.sqrt(EAR_NEAR/d))];
+}
+function combatPlay(row,x,y){
+  const out=AC && optSound && earOut(x,y);
+  if(!out)return;
   const src=AC.createBufferSource(), gain=AC.createGain();
   const take=row===0?combatTake++%4:0;
   src.buffer=combatBuffers[take?5+take:row];
-  gain.gain.value=combatGains[row];
-  src.connect(gain).connect(combatBus);
+  gain.gain.value=combatGains[row]*out[1];
+  src.connect(gain).connect(out[0]);
   src.start();
 }
-function combatShot(desc,mount){
+function combatShot(desc,mount,x,y){
   const extra=mount && desc.extras?.[mount-1];
   const gun=extra?EXTRA_GUNS[extra.id]:desc.gun;
-  combatPlay(gun.look===1?2:gun.every<=.1?0:1);
+  combatPlay(gun.look===1?2:gun.every<=.1?0:1,x,y);
 }
