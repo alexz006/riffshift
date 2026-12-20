@@ -1,5 +1,5 @@
 // Network race: socket, protocol, input packets, clock rate.
-const NET_V = 5, NET_KEYS = IN_ACCEL | IN_BACK | IN_BRAKE | IN_BOOST | IN_FIRE | IN_MINE;
+const NET_V = 6, NET_KEYS = IN_ACCEL | IN_BACK | IN_BRAKE | IN_BOOST | IN_FIRE | IN_MINE;
 let net = null;
 const NET_RING = 16, netSay = (m) => {
   if (!net || net.ws.readyState !== 1) return;
@@ -64,26 +64,26 @@ function netBin(n, data) {
   const tick = v.getUint32(2, true), back = v.getUint16(6, true), cars = p.race.n; if (tick <= n.at) return;
   const base = back ? n.ring.find((x) => x.t === tick - back) : null; if (back && !base) { n.ack = 0; return; }
   const e = n.ring.length < NET_RING ? { t: 0, q: new Uint32Array(raceQSize(p.race)) } : n.ring.shift();
-  e.t = deltaUnpack(u, 13 + cars * 2, base && base.q, e.q) ? tick : 0; n.ring.push(e); if (!e.t) return;
+  e.t = deltaUnpack(u, 13 + cars * 3, base && base.q, e.q) ? tick : 0; n.ring.push(e); if (!e.t) return;
   n.at = n.ack = tick; n.snap = e; n.got = performance.now(); n.drv.set(u.subarray(8, 13), p.me * DRIVER_BYTES);
   const a = v.getUint32(8, true); if (a !== n.sa) { n.sa = a; n.moved = true; } // the server took more input
-  for (let i = 0; i < cars; i++) { n.drv[i * DRIVER_BYTES + 5] = u[13 + i * 2]; n.drv[i * DRIVER_BYTES + 6] = u[14 + i * 2]; }
+  for (let i = 0; i < cars; i++) { n.drv[i * DRIVER_BYTES + 5] = u[13 + i * 3]; n.drv[i * DRIVER_BYTES + 6] = u[14 + i * 3]; n.drv[i * DRIVER_BYTES + 7] = u[15 + i * 3]; }
 }
 function netClose() { const n = net; net = null; if (n) { netRtcOff(n); n.ws.close(); } }
 // A packet: race number, the snapshot held, then the last ticks the server has not used, up to INPUT_MAX.
 function netFlush() {
   const n = net, p = n.p, k = min(INPUT_MAX, p.seq, max(n.oq, p.seq - p.ack)); n.oq = 0; if (!k || n.wait) return;
-  const o = new Uint8Array(9 + k * 2), v = new DataView(o.buffer); o[0] = n.try; v.setUint32(1, n.ack, true); v.setUint32(5, p.seq - k + 1, true);
-  for (let i = 0; i < k; i++) { const q = (p.seq - k + 1 + i) % PRED_HIST; o[9 + i * 2] = p.hb[q]; o[10 + i * 2] = p.hs[q] & 255; }
+  const o = new Uint8Array(9 + k * 3), v = new DataView(o.buffer); o[0] = n.try; v.setUint32(1, n.ack, true); v.setUint32(5, p.seq - k + 1, true);
+  for (let i = 0; i < k; i++) { const q = (p.seq - k + 1 + i) % PRED_HIST; o[9 + i * 3] = p.hb[q]; o[10 + i * 3] = p.hs[q] & 255; o[11 + i * 3] = p.hl[q]; }
   if (n.dc && n.dc.readyState === 'open') n.dc.send(o); else if (n.ws.readyState === 1) n.ws.send(o);
 }
 // One predicted tick with the player's input.
 // Check before reading the input whether a step will be taken.
 function netReady() { const p = net && net.p; if (!p) return false; if (!net.live || p.seq - p.ack < PRED_MAX) return true; netFlush(); return false; }
-function netStep(b, s) {
+function netStep(b, s, l = 255) {
   const n = net, p = n && n.p; if (!p) return false;
-  if (!n.live) { p.ack = p.seq; return predStep(p, b, s); } // after the end the race runs on here, without the server
-  if (!predStep(p, b, s)) { netFlush(); return false; }
+  if (!n.live) { p.ack = p.seq; return predStep(p, b, s, l); } // after the end the race runs on here, without the server
+  if (!predStep(p, b, s, l)) { netFlush(); return false; }
   if (++n.oq > 1 || b !== n.last) netFlush();
   n.last = b; return true;
 }

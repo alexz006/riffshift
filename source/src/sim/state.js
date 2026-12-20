@@ -17,18 +17,18 @@ function raceLoad(race, buf) {
   let at = STATE_HEAD; for (const k of STATE_PARTS) if (race[k]) { const n = race[k].byteLength; stateBytes(race[k]).set(buf.subarray(at, at + n)); at += n; }
   return true;
 }
-// Input for consecutive ticks: the first tick's number, then buttons and steer for each.
+// Input for consecutive ticks: the first tick's number, then buttons, steer and level for each.
 const INPUT_MAX = 8;
-function inputPack(seq, buttons, steer, n) {
-  const out = new Uint8Array(4 + n * 2); new DataView(out.buffer).setUint32(0, seq, true);
-  for (let i = 0; i < n; i++) { out[4 + i * 2] = buttons[i]; out[5 + i * 2] = steer[i] & 255; }
+function inputPack(seq, buttons, steer, n, level) {
+  const out = new Uint8Array(4 + n * 3); new DataView(out.buffer).setUint32(0, seq, true);
+  for (let i = 0; i < n; i++) { out[4 + i * 3] = buttons[i]; out[5 + i * 3] = steer[i] & 255; out[6 + i * 3] = level ? level[i] : 255; }
   return out;
 }
-// Fill o.seq, o.n, o.buttons, o.steer. Returns false on a wrong size.
+// Fill o.seq, o.n, o.buttons, o.steer, o.level. Returns false on a wrong size.
 function inputUnpack(buf, o) {
-  const n = (buf.length - 4) / 2; if (!(n >= 1 && n <= INPUT_MAX) || n !== (n | 0)) return false;
+  const n = (buf.length - 4) / 3; if (!(n >= 1 && n <= INPUT_MAX) || n !== (n | 0)) return false;
   o.seq = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true); o.n = n;
-  for (let i = 0; i < n; i++) { o.buttons[i] = buf[4 + i * 2]; o.steer[i] = buf[5 + i * 2] << 24 >> 24; }
+  for (let i = 0; i < n; i++) { o.buttons[i] = buf[4 + i * 3]; o.steer[i] = buf[5 + i * 3] << 24 >> 24; o.level[i] = buf[6 + i * 3]; }
   return true;
 }
 // Hash of a built track.

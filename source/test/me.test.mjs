@@ -38,7 +38,7 @@ const load = async (c) => { const m = await c.wait('load'); c.send({ t: 'loaded'
 const drive = (c) => {
   const race = S.raceMake({ track, cars: c.start.types.length, laps: c.start.laps, level: c.start.level, seed: c.start.race, desc: c.start.types.map(S.netDesc), bots: c.start.bots, grid: c.start.grid, money: false }), keys = [0, 0]; let seq = 0;
   c.bin = (u) => {
-    if (u[0] !== MSG_SNAP || c.stop) return; const q = new Uint32Array(S.raceQSize(race)); if (!S.deltaUnpack(u, 13 + race.n * 2, null, q) || !S.raceLoadQ(race, q)) return;
+    if (u[0] !== MSG_SNAP || c.stop) return; const q = new Uint32Array(S.raceQSize(race)); if (!S.deltaUnpack(u, 13 + race.n * 3, null, q) || !S.raceLoadQ(race, q)) return;
     S.botKeys(race, c.start.slot, keys); const k = keys[0] & ~S.IN_RESET, a = S.inputPack(seq + 1, [k, k, k], [keys[1], keys[1], keys[1]], 3), o = new Uint8Array(5 + a.length); o[0] = c.start.run; o.set(a, 5); seq += 3; if (c.ws.readyState === 1) c.ws.send(o);
   };
 };
@@ -114,7 +114,7 @@ try {
     rich.send({ t: 'ready', on: true }); mate.send({ t: 'ready', on: true }); await Promise.all([load(rich), load(mate)]); drive(rich); const paid = await step(() => rich.take('score'), 'own finish'), bank = mine();
     rich.ws.close(); await until(() => rich.closed, 'lost'); const back = await enter(a.cookie, 'Rich', rich.hi.token), start = await back.wait('start'), told = await back.wait('score');
     const race = S.raceMake({ track, cars: start.types.length, laps: start.laps, level: start.level, seed: start.race, desc: start.types.map(S.netDesc), bots: start.bots, grid: start.grid, money: false }); let fin = -1;
-    back.bin = (u) => { if (u[0] !== MSG_SNAP) return; const q = new Uint32Array(S.raceQSize(race)); if (S.deltaUnpack(u, 13 + race.n * 2, null, q) && S.raceLoadQ(race, q)) fin = race.cars[start.slot * S.CAR_N + S.C_FIN]; }; await step(() => fin >= 0, 'finish in the snapshot');
+    back.bin = (u) => { if (u[0] !== MSG_SNAP) return; const q = new Uint32Array(S.raceQSize(race)); if (S.deltaUnpack(u, 13 + race.n * 3, null, q) && S.raceLoadQ(race, q)) fin = race.cars[start.slot * S.CAR_N + S.C_FIN]; }; await step(() => fin >= 0, 'finish in the snapshot');
     check(JSON.stringify(told) === JSON.stringify(paid) && told.run === start.run && mine() === bank, 'a return after the own finish brings the same awards and the finish, nothing is paid twice', told.points + ' points');
     back.bin = null; mate.send({ t: 'leave' }); await step(() => back.take('end'), 'end'); await bye(mate); rich = back; book1 = bank;
   }

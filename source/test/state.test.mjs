@@ -64,8 +64,8 @@ for (const [planet, seed, humans, money] of [[4, 735398854, 2, false], [2, 977, 
 }
 // input samples
 {
-  const b = new Uint8Array([S.IN_ACCEL, S.IN_ACCEL | S.IN_FIRE, 0]), s = new Int8Array([-127, 0, 127]), p = S.inputPack(4000000000, b, s, 3), o = { buttons: new Uint8Array(S.INPUT_MAX), steer: new Int8Array(S.INPUT_MAX) };
-  check(S.inputUnpack(p, o) && o.seq === 4000000000 && o.n === 3 && same(o.buttons.subarray(0, 3), b) && same(o.steer.subarray(0, 3), s) && p.length === 10, 'input samples survive packing');
-  check(!S.inputUnpack(new Uint8Array(4), o) && !S.inputUnpack(new Uint8Array(7), o) && !S.inputUnpack(new Uint8Array(4 + 2 * (S.INPUT_MAX + 1)), o), 'input packets of a wrong size are refused');
+  const b = new Uint8Array([S.IN_ACCEL, S.IN_ACCEL | S.IN_FIRE, 0]), s = new Int8Array([-127, 0, 127]), l = new Uint8Array([255, 5, 128]), p = S.inputPack(4000000000, b, s, 3, l), o = { buttons: new Uint8Array(S.INPUT_MAX), steer: new Int8Array(S.INPUT_MAX), level: new Uint8Array(S.INPUT_MAX) };
+  check(S.inputUnpack(p, o) && o.seq === 4000000000 && o.n === 3 && same(o.buttons.subarray(0, 3), b) && same(o.steer.subarray(0, 3), s) && same(o.level.subarray(0, 3), l) && p.length === 13 && S.inputPack(1, b, s, 1)[6] === 255, 'input samples survive packing');
+  check(!S.inputUnpack(new Uint8Array(4), o) && !S.inputUnpack(new Uint8Array(8), o) && !S.inputUnpack(new Uint8Array(4 + 3 * (S.INPUT_MAX + 1)), o), 'input packets of a wrong size are refused');
 }
 console.log(bad ? bad + ' FAILED' : 'state: all passed'); if (bad) process.exit(1);

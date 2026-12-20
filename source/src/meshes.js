@@ -3281,28 +3281,43 @@ function wallMesh(tr, depth, style = 0) {
             if (-tr.kap[i] * (side ? -1 : 1) > 0.009) pipe([P(w, 0.3, T + 0.42 + hg * 0.66, 0.01), P(w, 0.2, T + 0.41 + hg * 0.82, 0.1), P(w, 0.11, T + 0.34 + hg * 0.93, 0.075), P(w, 0.02, T + 0.2 + hg * 0.95, 0.008)], 6, ref, 2); } }
       }
     } }
-    // style 5: stone plate on the barrier top, kind 5, lit slit on the road side
-    const fin5 = (w, tx, ty, X, Z, L, W, Hh, lean, lit) => { const Rg = [[0, 1, 1, 0], [0.5, 0.66, 0.8, 0.4], [1, 0.1, 0.35, 1]].map(([t, kl, kw, ke]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const al = lean * ke + a * L * kl, ob = X + b * W * kw; return [w.x + tx * al + w.ox * ob, w.y + ty * al + w.oy * ob, w.z + Z + Hh * t]; }));
-      const mx = w.x + tx * lean * 0.4 + w.ox * X, my = w.y + ty * lean * 0.4 + w.oy * X, mz = w.z + Z + Hh * 0.4;
+    // NeoMojara sandstone caps. Follow the actual wall edge, including its grade.
+    const cap5 = (w, tx, ty, slope, L, W, height, skew, cut, lit) => {
+      const outline = [[-.78 + cut, -1], [.72 + cut, -1], [1, -.12], [.81 - cut, .94], [-.65 - cut, 1], [-1, .14]];
+      const Rg = [[0, 1, 1], [.68, .9, .92], [1, .65 + cut, .64]].map(([t, kl, kw]) =>
+        outline.map(([a, b]) => {
+          const al = (a * kl + skew * t) * L, ob = .675 + b * W * kw;
+          const z = wallTop - .08 + height * t * (1 + skew * a + cut * b);
+          return [w.x + tx * al + w.ox * ob, w.y + ty * al + w.oy * ob, w.z + slope * al + z];
+        }));
+      const mx = w.x + w.ox * .675, my = w.y + w.oy * .675, mz = w.z + wallTop - .08 + height * .4;
       const quad = (A, B, Cc, D, lt = 0, kd = 5) => { let nx = (B[1] - A[1]) * (D[2] - A[2]) - (B[2] - A[2]) * (D[1] - A[1]), ny = (B[2] - A[2]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[2] - A[2]), nz = (B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]);
         const sg = (nx * ((A[0] + Cc[0]) / 2 - mx) + ny * ((A[1] + Cc[1]) / 2 - my) + nz * ((A[2] + Cc[2]) / 2 - mz) < 0 ? -1 : 1) / (hypot(nx, ny, nz) || 1), c0 = v.length / NF;
         for (const p of sg < 0 ? [A, D, Cc, B] : [A, B, Cc, D]) v.push(p[0], p[1], p[2], nx * sg, ny * sg, nz * sg, p[2] - w.z, w.s, 0, kd, lt); ix.push(c0, c0 + 1, c0 + 2, c0, c0 + 2, c0 + 3); };
-      for (let a = 0; a < 2; a++) for (let e = 0; e < 4; e++) quad(Rg[a][e], Rg[a][(e + 1) % 4], Rg[a + 1][(e + 1) % 4], Rg[a + 1][e]);
-      quad(Rg[2][0], Rg[2][1], Rg[2][2], Rg[2][3]);
+      for (let a = 0; a < 2; a++) for (let e = 0; e < 6; e++) {
+        const next = (e + 1) % 6;
+        quad(Rg[a][e], Rg[a][next], Rg[a + 1][next], Rg[a + 1][e]);
+      }
+      const top = Rg[2];
+      quad(top[0], top[1], top[2], top[5]);
+      quad(top[5], top[2], top[3], top[4]);
       if (lit) { const A = Rg[0][0], B = Rg[0][1], Cc = Rg[1][1], D = Rg[1][0], Q = (u, t) => [mix(mix(A[0], B[0], u), mix(D[0], Cc[0], u), t) - w.ox * 0.03, mix(mix(A[1], B[1], u), mix(D[1], Cc[1], u), t) - w.oy * 0.03, mix(mix(A[2], B[2], u), mix(D[2], Cc[2], u), t)];
         quad(Q(0.28, 0.5), Q(0.72, 0.5), Q(0.7, 0.74), Q(0.3, 0.74), 2, 0); } };
     if (style === 5 && FX_TEETH) {
-      const tile = tr.len / n, per = max(1, round(tile / (FX_TEETH > 1 ? 1.7 : 3.4)));
+      const tile = tr.len / n, per = max(1, round(tile / (FX_TEETH > 1 ? 2.5 : 4.5)));
       for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue; const j = (i + 1) % n, sg = side ? -1 : 1, o = i * 12 + (side ? 3 : 0), o2 = j * 12 + (side ? 3 : 0);
+        const dx = q[o2] - q[o], dy = q[o2 + 1] - q[o + 1], span = hypot(dx, dy);
+        if (span < .1) continue;
         for (let c = 0; c < per; c++) { const t = (c + 0.5) / per, a = i * 7.13 + c * 1.9 + side * 3.3, r1 = fr(sin(a) * 43758.5453), r2 = fr(sin(a + 1.7) * 43758.5453), r3 = fr(sin(a + 3.1) * 43758.5453);
           let ox = -mix(tr.my[i], tr.my[j], t) * sg, oy = mix(tr.mx[i], tr.mx[j], t) * sg; const ol = hypot(ox, oy) || 1;
           const w = { x: mix(q[o], q[o2], t), y: mix(q[o + 1], q[o2 + 1], t), z: mix(q[o + 2], q[o2 + 2], t), ox: ox / ol, oy: oy / ol, s: mix(tr.sd[i], i === n - 1 ? tr.len : tr.sd[j], t) };
           const big = (0.5 + 0.5 * sin(w.s * 0.11 + side * 2.1)) * (0.5 + 0.5 * sin(w.s * 0.027 + 1.3 + side));
-          fin5(w, tr.dx[i], tr.dy[i], 0.68, wallTop - 0.08, min(0.42 + 0.25 * r2, tile / per * 0.46), 0.2 + 0.07 * r3, 0.4 + 1.15 * big + 0.35 * r1, (r2 - 0.5) * 0.5 + 0.22, -tr.kap[i] * sg > 0.009); } }
+          cap5(w, dx / span, dy / span, (q[o2 + 2] - q[o + 2]) / span,
+            span / per * (.39 + .1 * r2), .29 + .06 * r3, .31 + .34 * big + .2 * r1,
+            .32 * (r3 - .5), .24 * (r2 - .5), -tr.kap[i] * sg > .009);
+        }
+      }
     }
-    // style 5 vent: three tall plates grown from the barrier, lit slits
-    const spire = (bx, by, bz, ox, oy, tx, ty, s) => { for (const [al, Hh, L, ln] of [[0, 3.5, 0.8, 0.5], [1.75, 2.3, 0.62, -0.3], [-1.65, 1.8, 0.55, 0.35]]) { const w = { x: bx + tx * al, y: by + ty * al, z: bz + 1.5, ox, oy, s: s + al };
-      fin5(w, tx, ty, 0.38, wallTop - 0.08, L, 0.3, Hh, ln, 1); const e = [w.x + tx * ln + ox * 0.38, w.y + ty * ln + oy * 0.38, w.z + wallTop + Hh]; lamps.push([e[0] - ox * 0.4, e[1] - oy * 0.4, e[2] - Hh * 0.45]); vents.push([e[0], e[1], e[2], ox, oy]); } };
     // lit eight-faced crystal lamp, kind 1
     const gem = (x, y, z, r, rz, s) => { const c0 = v.length / NF; for (const [dx, dy, dz] of [[r, 0, 0], [0, r, 0], [-r, 0, 0], [0, -r, 0], [0, 0, rz], [0, 0, -rz]]) v.push(x + dx, y + dy, z + dz, dx / r || 0, dy / r || 0, dz / rz || 0, -1, s, 0, 0, 1);
       for (let e = 0; e < 4; e++) ix.push(c0 + e, c0 + (e + 1) % 4, c0 + 4, c0 + (e + 1) % 4, c0 + e, c0 + 5); lamps.push([x, y, z]); };
@@ -3325,7 +3340,7 @@ function wallMesh(tr, depth, style = 0) {
       const Q = (z, r, d = 0) => [X + ox * d * k, Y + oy * d * k, bz + z * k, r * k, 60, s + al];
       pipe([Q(-2.6, 0.02), Q(-1.2, 0.6), Q(-0.2, 1.05), Q(0.8, 0.95, 0.05), Q(1.9, 0.7, 0.12), Q(2.8, 0.5, 0.2), Q(3.2, 0.5, 0.22), Q(3.3, 0.42, 0.22), Q(3.0, 0.3, 0.2)], 10, [tx, ty, 0]);
       pipe([Q(2.6, 0.02, 0.2), Q(2.72, 0.3, 0.2), Q(2.85, 0.02, 0.2)], 8, [tx, ty, 0], 1); const m = Q(2.72, 0, 0.2), e = Q(3.3, 0, 0.22); lamps.push([m[0], m[1], m[2]]); vents.push([e[0], e[1], e[2], ox, oy]); } };
-    const vent = style === 3 ? horn : style === 4 ? cone : style === 5 ? spire : cluster;
+    const vent = style === 3 ? horn : style === 4 ? cone : cluster;
     for (let side = 0; FX_VENTS && style < 5 && side < 2; side++) for (let s0 = 0; s0 < FN * FM; s0 += FM) { const k = s0 + (FM >> 1); if (!fume.on(k, side) || !has(k, side) || !has(k - 1, side)) continue;
       const o = k * 12 + (side ? 3 : 0), sg = side ? -1 : 1, ox = -tr.my[k] * sg, oy = tr.mx[k] * sg; vent(q[o] + ox * 0.3, q[o + 1] + oy * 0.3, q[o + 2] - 1.5, ox, oy, tr.mx[k], tr.my[k], tr.sd[k]); }
     if (style === 6) {

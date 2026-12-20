@@ -48,7 +48,7 @@ function padRead(p) {
   const x = axis(0), y = axis(1), way = (h, v, at) => { if (abs(v) > 0.5 && abs(v) >= abs(h) * 0.9) mask |= 1 << at + (v > 0); if (abs(h) > 0.5 && abs(h) >= abs(v) * 0.9) mask |= 1 << at + 2 + (h > 0); };
   way(x, y, 16); if (std) way(axis(2), axis(3), 20);
   const dir = ['up', 'down', 'left', 'right'].find((_, i) => mask & 4096 << i) || ['up', 'down', 'left', 'right'].find((_, i) => mask & 65536 << i) || '';
-  return { x, mask, dir, std };
+  return { x, mask, dir, std, v: b };
 }
 // once a frame: menus, pause and camera
 function padFrame(t) {
@@ -73,12 +73,12 @@ function digitalSteer(direction, car, state) {
   const angle = max(0, direction * state[o + C_STEER]);
   return direction * min(1, (angle + car.steerSpeed * SIM_DT * rate) / MAX_STEER);
 }
-// out[0]: IN_* bits, out[1]: wheel -127..127
+// out[0]: IN_* bits, out[1]: wheel -127..127, out[2]: level of throttle, brake or reverse 1..255
 function inputKeys(out) {
   const T = keyTable(), at = (a) => T[a].reduce((m, c) => c ? max(m, keyDown.get(c) || 0, keyTap.has(c) ? keySeq + 1 : 0) : m, 0), k = (a) => at(a) > 0;
   const up = at('gas'), dn = at('back'), lf = at('left'), rt = at('right');
   let b = (up > dn ? IN_ACCEL : dn > 0 ? IN_BACK : up > 0 ? IN_ACCEL : 0) | (k('brake') ? IN_BRAKE : 0) | (k('mine') ? IN_MINE : 0) | (k('fire') ? IN_FIRE : 0) | (k('boost') ? IN_BOOST : 0);
-  let s = lf > rt ? 1 : rt > 0 ? -1 : lf > 0 ? 1 : 0;
+  let s = lf > rt ? 1 : rt > 0 ? -1 : lf > 0 ? 1 : 0, lg = up > 0 ? 1 : 0, lb = dn > 0 ? 1 : 0, lk = b & IN_BRAKE ? 1 : 0;
   keyTap.clear();
   let stick = false;
   if (pad) {
@@ -87,6 +87,8 @@ function inputKeys(out) {
     const m = pad.mask & ~padBlock & ~sides, any = (a) => (m & padBits(a)) !== 0, low = any('back') && (m & padBits('back') & 139264) !== 0;
     if (any('gas')) b |= IN_ACCEL; if (any('fire')) b |= IN_FIRE; if (any('back')) b |= IN_BACK; if (any('brake')) b |= IN_BRAKE; if (any('mine')) b |= IN_MINE; if (any('boost')) b |= IN_BOOST;
     if (low) b = b & ~IN_ACCEL | IN_BACK; // down brakes over the throttle
+    const lv = (a) => T[a].reduce((q, i) => m >> i & 1 ? max(q, i === 6 || i === 7 ? clamp((pad.v[i] - 0.15) / 0.8, 0.02, 1) : 1) : q, 0);
+    lg = max(lg, lv('gas')); lb = max(lb, lv('back')); lk = max(lk, lv('brake')); if ((b & IN_ACCEL) && (b & IN_BACK)) b &= lb > lg ? ~IN_ACCEL : ~IN_BACK;
     // stick: dead zone and response curve
     const ax = abs(x) < 0.12 ? 0 : sign(x) * ((abs(x) - 0.12) / 0.88) ** 1.5;
     if (any('left') || any('right')) s = any('right') ? -1 : 1;
@@ -94,10 +96,11 @@ function inputKeys(out) {
   }
   if (touchOn) {
     const T = touchKeys(); b |= T.b; if (T.b & IN_BACK) b &= ~IN_ACCEL;
+    if (T.b & IN_ACCEL) lg = 1; if (T.b & IN_BACK) lb = 1; if (T.b & IN_BRAKE) lk = 1;
     if (T.x && abs(T.x) >= abs(s)) { s = -T.x; stick = T.stick; }
   }
   if (gasTwice) b |= IN_BOOST; gasTwice = false;
   if (!stick) s = digitalSteer(s, race.desc[me], race.cars);
-  out[0] = b; out[1] = round(clamp(s, -1, 1) * 127);
+  out[0] = b; out[1] = round(clamp(s, -1, 1) * 127); out[2] = round((b & IN_BRAKE ? lk : b & IN_ACCEL ? lg : b & IN_BACK ? lb : 1) * 255) || 255;
   return out;
 }

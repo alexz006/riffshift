@@ -918,7 +918,7 @@ fn wallOchre(i: VO) -> vec4f {
     let run = .3 + .7 * step(.62, fract(s / 9. - tm * 1.6));
     return vec4f(haze(select(vec3f(1., .45, .1) * 4., vec3f(1., .4, .07) * (1.5 + 3.5 * nv) * run, i.wm.y > 1.5), i.wp), 1.);
   }
-  /* strip parts: 0 inner wall and top, 1 outer face; modelled: 4 piers, 5 teeth */
+  /* strip parts: 0 inner wall and top, 1 outer face; modelled: 4 piers, 5 sandstone caps */
   let pier = step(3.5, i.wm.x) * (1. - step(4.5, i.wm.x)); let tooth = step(4.5, i.wm.x);
   let und = step(i.n.z, -.9) * (1. - pier) * (1. - tooth);
   let outer = step(.5, i.wm.x) * (1. - step(1.5, i.wm.x)); let inner = (1. - step(.5, i.wm.x)) * (1. - und);
@@ -927,6 +927,8 @@ fn wallOchre(i: VO) -> vec4f {
   var alb = mix(vec3f(.17, .072, .036), vec3f(.33, .15, .07), n3(w * .45 + 5.)) * (.75 + .5 * g);
   /* stacked slabs on the outer face and piers: seams at uneven heights */
   let side = 1. - smoothstep(.5, .9, abs(n.z)); let slab = max(outer, pier);
+  let strata = w.z * 28. + g * 1.8;
+  alb *= 1. + tooth * side * (.12 * sin(strata) + .05 * sin(strata * 2.3)) * fine;
   let zz = w.z / .62 + (n3(vec3f(w.xy * .12, 3.)) - .5) * 1.6;
   let seam = (1. - smoothstep(.015, .06, abs(fract(zz) - .5))) * side * slab * (1. - smoothstep(.05, .3, fw)) * smoothstep(.25, .6, n3(vec3f(w.xy * .3, floor(zz + .5) * 3.7)));
   /* upright cracks */

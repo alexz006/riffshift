@@ -568,8 +568,8 @@ function raceLap(r, ci) {
   return C[o + C_LAPS] + dist / tr.len;
 }
 
-// One step. btn[i]: IN_* bits, steer[i]: -127..127.
-function raceStep(race, btn, steer) {
+// One step. btn[i]: IN_* bits, steer[i]: -127..127, level[i]: 0..255, full without it.
+function raceStep(race, btn, steer, level) {
   const C = race.cars, tr = race.track, go = raceGo(race);
   race.tick++;
   raceBots(race);
@@ -578,7 +578,7 @@ function raceStep(race, btn, steer) {
     if (C[o + C_DEAD] > 0) { C[o + C_KNOCK] = 0; C[o + C_JET] = 0; C[o + C_HIT] = 0; if ((C[o + C_DEAD] -= SIM_DT) <= 0) { C[o + C_DEAD] = 0; raceRestore(race, i); } continue; }
     // brake before start and after finish
     const free = go && C[o + C_FIN] < 0, b = free ? btn[i] : IN_BRAKE;
-    carStep(race, i, b, free ? steer[i] : 0);
+    carStep(race, i, b, free ? steer[i] : 0, free && level ? level[i] : 255);
     // Spread the mass-independent velocity change over a smooth thrust pulse.
     const dd = race.desc[i];
     C[o + C_JET] = max(0, C[o + C_JET] - SIM_DT);

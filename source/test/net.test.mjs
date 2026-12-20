@@ -140,7 +140,7 @@ const o = setup(); await o.start();
       if (u[0] === MSG_EVENTS) { const v = new DataView(u.buffer, u.byteOffset); for (let i = 0; i < u[7]; i++) { d.ids.push(v.getUint16(1, true) * 1e12 + v.getUint32(3, true) * 100 + i); d.events.push([v.getUint32(3, true), u[8 + i * 10], u[9 + i * 10], v.getFloat64(10 + i * 10, true)].join(':')); } return; }
       if (u[0] !== MSG_SNAP || !d.race) { d.okLoad = false; return; }
       const v = new DataView(u.buffer, u.byteOffset), tick = v.getUint32(2, true), back = v.getUint16(6, true), q = new Uint32Array(S.raceQSize(d.race));
-      if (u[1] !== d.start.run || (back && !d.held.has(tick - back)) || !S.deltaUnpack(u, 13 + LIMITS.cars * 2, back ? d.held.get(tick - back) : null, q) || !S.raceLoadQ(d.race, q) || d.race.tick !== tick) { d.okLoad = false; return; }
+      if (u[1] !== d.start.run || (back && !d.held.has(tick - back)) || !S.deltaUnpack(u, 13 + LIMITS.cars * 3, back ? d.held.get(tick - back) : null, q) || !S.raceLoadQ(d.race, q) || d.race.tick !== tick) { d.okLoad = false; return; }
       d.held.set(tick, q); d.sizes.push(u.length); if (back) d.deltas++;
       if (d.tick >= 0 && d.race.tick !== d.tick + LIMITS.snap && d.snaps > 1) d.okStep = d.okStep && d.last;
       d.tick = d.race.tick; d.snaps++; d.acks.push(v.getUint32(8, true)); d.auto.push(d.race.auto[d.start.slot]);

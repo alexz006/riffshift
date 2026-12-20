@@ -3,7 +3,7 @@
 // ---- current race, `demo`: pilot drives behind the menu
 let optPlanet = clamp((QS.has('planet') ? +QS.get('planet') : +kept('scrapPlanet', 0)) | 0, 0, PLANETS.length - 1);
 let track = null, race = null, prevCars = null, drawCars = null, demo = true, paused = false, held = false, raceSeed = optSeed; // held: race paused with Esc
-const keysOut = [0, 0], botOut = [0, 0], btnA = new Uint8Array(8), steerA = new Int8Array(8);
+const keysOut = [0, 0, 255], botOut = [0, 0], btnA = new Uint8Array(8), steerA = new Int8Array(8), levelA = new Uint8Array(8).fill(255);
 // circuit cache shared by menu maps and race
 const tracks = new Map();
 const tkey = (seed, division = 1, profile = trackOffsets) =>
@@ -237,14 +237,14 @@ function gameFrame(dt) {
     prevCars.set(race.cars);
     if (online) { // predicted step, server state comes in netSync
       if (!netReady()) { simAcc = 0; break; }
-      inputKeys(keysOut); if (!netStep(keysOut[0] & NET_KEYS, keysOut[1])) { simAcc = 0; break; }
+      keysOut[2] = 255; inputKeys(keysOut); if (!netStep(keysOut[0] & NET_KEYS, keysOut[1], keysOut[2])) { simAcc = 0; break; }
       for (let i = 0; i < race.n; i++) race.brakes[i] = (net.p.btn[i] & (i === me ? IN_BRAKE | IN_BACK : IN_BACK)) && race.cars[i * CAR_N + C_GEAR] !== 0 ? 1 : 0;
       voiceRace?.tick(netSeen); raceEvents(race, netSeen, me, netSoon); netSeen.set(race.cars);
     } else {
-    if (demo) { if (race.tick > 30) { simAcc -= SIM_DT; steps++; continue; } keysOut[0] = keysOut[1] = 0; } else inputKeys(keysOut); // menu: cars stand on the grid
-    btnA[0] = keysOut[0]; steerA[0] = keysOut[1];
+    if (demo) { if (race.tick > 30) { simAcc -= SIM_DT; steps++; continue; } keysOut[0] = keysOut[1] = 0; } else { keysOut[2] = 255; inputKeys(keysOut); } // menu: cars stand on the grid
+    btnA[0] = keysOut[0]; steerA[0] = keysOut[1]; levelA[0] = keysOut[2];
     for (let i = 1; i < race.n; i++) { botKeys(race, i, botOut); btnA[i] = botOut[0]; steerA[i] = botOut[1]; race.brakes[i] = (botOut[0] & IN_BACK) && race.cars[i * CAR_N + C_GEAR] !== 0 ? 1 : 0; }
-    raceStep(race, btnA, steerA);
+    raceStep(race, btnA, steerA, levelA);
     race.brakes[0] = (keysOut[0] & (IN_BRAKE | IN_BACK)) && race.cars[C_GEAR] !== 0 ? 1 : 0;
     voiceRace?.tick(prevCars);
     if (replayRec) replayTick(prevCars);
@@ -277,7 +277,7 @@ function gameFrame(dt) {
   if (!demo) {
     hudFrame(race, me, drawCars); hudNames(race, me, drawCars);
     const o = me * CAR_N, d = race.desc[me], sl = max(C[o + C_SLIP], C[o + C_SLIP + 1], C[o + C_SLIP + 2], C[o + C_SLIP + 3]);
-    audioFrame(C[o + C_RPM] / d.maxRPM, keysOut[0] & IN_ACCEL ? 1 : 0, hypot(C[o + C_VX], C[o + C_VY]), sl, C[o + C_FLAGS] & 1, !paused && C[o + C_FIN] < 0 && C[o + C_DEAD] === 0 && !body.classList.contains('f'), CAR_TYPES[d.type].id); // no engine under the result
+    audioFrame(C[o + C_RPM] / d.maxRPM, keysOut[0] & IN_ACCEL ? keysOut[2] / 255 : 0, hypot(C[o + C_VX], C[o + C_VY]), sl, C[o + C_FLAGS] & 1, !paused && C[o + C_FIN] < 0 && C[o + C_DEAD] === 0 && !body.classList.contains('f'), CAR_TYPES[d.type].id); // no engine under the result
   } else audioFrame(0, 0, 0, 0, 0, false);
 }
 

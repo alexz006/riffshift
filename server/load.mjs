@@ -43,9 +43,9 @@ if (process.argv[2] === 'server') {
   // input: two ticks a packet plus the ticks the server has not used
   setInterval(() => {
     for (const c of all) if (c.racing && c.ws.readyState === 1) {
-      c.seq += 2; const k = Math.min(S.INPUT_MAX, c.seq, Math.max(2, c.seq - c.ack)), o = Buffer.alloc(9 + k * 2);
+      c.seq += 2; const k = Math.min(S.INPUT_MAX, c.seq, Math.max(2, c.seq - c.ack)), o = Buffer.alloc(9 + k * 3);
       o[0] = c.try; o.writeUInt32LE(c.base, 1); o.writeUInt32LE(c.seq - k + 1, 5);
-      for (let j = 0; j < k; j++) { const q = c.seq - k + 1 + j; o[9 + j * 2] = S.IN_ACCEL | (q % 240 < 8 ? S.IN_FIRE : 0); o[10 + j * 2] = Math.round(50 * Math.sin(q / 90 + c.id)) & 255; }
+      for (let j = 0; j < k; j++) { const q = c.seq - k + 1 + j; o[9 + j * 3] = S.IN_ACCEL | (q % 240 < 8 ? S.IN_FIRE : 0); o[10 + j * 3] = Math.round(50 * Math.sin(q / 90 + c.id)) & 255; o[11 + j * 3] = 255; }
       c.ws.send(o);
     }
   }, 1000 / 30);

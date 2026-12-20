@@ -8,7 +8,7 @@ import { keyOf } from './me.mjs';
 import { circuitCache } from './circuits.mjs';
 import { TRACK_DEFAULT, trackMake, inputUnpack, deltaPack, fitPlanetCar as carFit, SIM_HASH, SIM_HZ, PLANETS, CAR_TYPES, rivalCars, DIFFICULTY, INPUT_MAX, MUSTANG_POINTS, netDesc } from './sim.mjs';
 
-export const NET_V = 5, MSG_SNAP = 1, MSG_EVENTS = 2;
+export const NET_V = 6, MSG_SNAP = 1, MSG_EVENTS = 2;
 // bytes, messages a second, cars, ms to get ready, to load and to sit idle, starts missed in a row, steps of catch-up, ticks per snapshot, rooms in a list, races at once
 export const LIMITS = { json: 4096, input: 64, rate: 80, cars: 8, ready: 60000, load: 20000, idle: 300000, missed: 2, catchUp: 4, snap: 3, list: 30, races: 10,
   // ms a lost racer keeps the car, total connections and rooms, per minute from one address: connections, rooms, wrong codes; unsent bytes that skip snapshots, ms of that before the close
@@ -32,7 +32,7 @@ export function createNet(opts) {
   const custom = circuitCache(maxRaces, LIMITS.load);
   const tracks = (opts.tracks || TRACKS).map(([planet, seed]) => ({ planet, seed, track: trackMake(seed, planet, 1, standard) }));
   const sessions = new Map(), rooms = new Map(), conns = new Set(), handlers = {}, waiting = [];
-  const inp = { seq: 0, n: 0, buttons: new Uint8Array(INPUT_MAX), steer: new Int8Array(INPUT_MAX) };
+  const inp = { seq: 0, n: 0, buttons: new Uint8Array(INPUT_MAX), steer: new Int8Array(INPUT_MAX), level: new Uint8Array(INPUT_MAX) };
   const addr = new Map(), hist = new Uint32Array(256); // turns by length, 0.25 ms a cell
   let worst = 0, late = 0;
   const held = new Set(); // devices whose profile is being changed
@@ -102,10 +102,10 @@ export function createNet(opts) {
     const s = c.s;
     if (bin) {
       // race number, the snapshot the client holds, then the input
-      if (!s || data.length < 11 || !inputUnpack(data.subarray(5), inp)) return bad(c);
+      if (!s || data.length < 12 || !inputUnpack(data.subarray(5), inp)) return bad(c);
       if (!s.put || data[0] !== s.run) return;
       s.base = data.readUInt32LE(1);
-      for (let i = 0; i < inp.n; i++) s.put(inp.seq + i, inp.buttons[i], inp.steer[i]);
+      for (let i = 0; i < inp.n; i++) s.put(inp.seq + i, inp.buttons[i], inp.steer[i], inp.level[i]);
       return;
     }
     let m; try { m = JSON.parse(data.toString()); } catch { return bad(c); }
@@ -376,10 +376,10 @@ export function createNet(opts) {
     if (pack.length < 64 + m.qSize * 6) { pack = new Uint8Array(64 + m.qSize * 6); pv = new DataView(pack.buffer); }
     for (const s of r.racers) if (s.c) {
       const base = s.base ? r.ring.find((x) => x.tick === s.base && x !== e) : null, o = s.slot * DRIVER_BYTES;
-      // race number, tick, ticks back to the base (0: none), the racer's used input and queue, everybody's buttons and steer
+      // race number, tick, ticks back to the base (0: none), the racer's used input and queue, everybody's buttons, steer and level
       pack[0] = MSG_SNAP; pack[1] = s.run; pv.setUint32(2, e.tick, true); pv.setUint16(6, base ? e.tick - base.tick : 0, true); pack.set(drv.subarray(o, o + 5), 8);
-      for (let i = 0; i < n; i++) { pack[13 + i * 2] = drv[i * DRIVER_BYTES + 5]; pack[14 + i * 2] = drv[i * DRIVER_BYTES + 6]; }
-      send(s.c, Buffer.from(pack.subarray(0, deltaPack(e.q, base && base.q, pack, 13 + n * 2))), true);
+      for (let i = 0; i < n; i++) { pack[13 + i * 3] = drv[i * DRIVER_BYTES + 5]; pack[14 + i * 3] = drv[i * DRIVER_BYTES + 6]; pack[15 + i * 3] = drv[i * DRIVER_BYTES + 7]; }
+      send(s.c, Buffer.from(pack.subarray(0, deltaPack(e.q, base && base.q, pack, 13 + n * 3))), true);
     }
   }
   // race number, tick, count, then kind, slot and value of each event

@@ -258,8 +258,8 @@ function carDriveTorque(d, gear, speed, kT) {
   return launch * d.wheelTorque * d.gears[gear] * d.gearDiff * d.SEM * 1.15 * kT;
 }
 
-// One step of one car. btn: IN_* bits, steerIn: -127..127.
-function carStep(race, ci, btn, steerIn) {
+// One step of one car. btn: IN_* bits, steerIn: -127..127, lvl: share of throttle, brake or reverse 0..255.
+function carStep(race, ci, btn, steerIn, lvl = 255) {
   const C = race.cars, o = ci * CAR_N, d = race.desc[ci], tr = race.track, dt = SIM_DT;
   cbIm = 1 / d.mass; cbI0 = d.ii[0]; cbI1 = d.ii[1]; cbI2 = d.ii[2];
   cbBasis(C, o);
@@ -275,14 +275,14 @@ function carStep(race, ci, btn, steerIn) {
   const kT = race.kTorque ? race.kTorque[ci] : 1;
   const torque = (g) => carDriveTorque(d, g, speed, kT);
   const rpmNow = () => gear < 0 ? d.idleRPM : min(abs(C[o + C_AX + lw]) * d.gears[gear] * d.gearDiff * 60 / TAU, d.maxRPM);
-  let rpm;
-  if (btn & IN_BRAKE) { gear = -1; rpm = rpmNow(); brakeT = d.brakeTorque; }
+  let rpm; const kL = lvl / 255, brakeL = lvl === 255 ? d.brakeTorque : d.restTorque + (d.brakeTorque - d.restTorque) * kL;
+  if (btn & IN_BRAKE) { gear = -1; rpm = rpmNow(); brakeT = brakeL; }
   else if (btn & IN_ACCEL) {
-    if (speed < 0) { gear = -1; rpm = rpmNow(); brakeT = d.brakeTorque; }
-    else { if (gear < 1) gear = 1; rpm = rpmNow(); motorT = torque(gear); }
+    if (speed < 0) { gear = -1; rpm = rpmNow(); brakeT = brakeL; }
+    else { if (gear < 1) gear = 1; rpm = rpmNow(); motorT = torque(gear) * kL; }
   } else if (btn & IN_BACK) {
-    if (speed > 0) { rpm = rpmNow(); brakeT = d.brakeTorque; }
-    else { gear = 0; rpm = rpmNow(); if (rpm < d.maxRPM && speed > -MAX_BACK) motorT = -torque(1) * BACK_PULL; }  } else rpm = rpmNow();
+    if (speed > 0) { rpm = rpmNow(); brakeT = brakeL; }
+    else { gear = 0; rpm = rpmNow(); if (rpm < d.maxRPM && speed > -MAX_BACK) motorT = -torque(1) * BACK_PULL * kL; }  } else rpm = rpmNow();
   // gearbox, driven wheel down only (rrr3d GameCar::TransmissionProgress)
   if ((flags & 16) && gear > 0) { if (rpm < d.maxRPM / 1.8) { if (gear > 1) gear--; } else if (rpm >= d.maxRPM && gear < d.gears.length - 1) gear++; }
   C[o + C_GEAR] = gear; C[o + C_RPM] = rpm;

@@ -36,7 +36,7 @@ const FX_SMOKE = [2, 1, 0][LV];            // road smoke: 2 full with vents, 1 t
 const FX_ASH = QS.has('ash') ? +QS.get('ash') : [238, 94, 0][LV]; // wind-borne particle count
 const FX_RIBS = QS.has('ribs') ? +QS.get('ribs') : [2, 1, 0][LV]; // copper barriers: 2 full, 1 sparse ribs, 0 painted
 const FX_CAPS = QS.has('caps') ? +QS.get('caps') : [2, 1, 0][LV]; // Fogmire bone ribs: 2 every 0.8 m, 1 every 1.6 m, 0 none
-const FX_TEETH = QS.has('teeth') ? +QS.get('teeth') : [2, 1, 0][LV]; // NeoMojara barrier teeth: 2 every 1.7 m, 1 every 3.4 m, 0 none
+const FX_TEETH = QS.has('teeth') ? +QS.get('teeth') : [2, 1, 0][LV]; // NeoMojara stone caps: 2 about every 2.5 m, 1 every 4.5 m, 0 none
 const FX_VENTS = [1, 1, 0][LV];            // smoke vents on/off
 const FX_RIME = QS.has('rime') ? +QS.get('rime') : [2, 1, 0][LV]; // barrier ice: 0 painted, 1 crust with icicles, 2 finer with sheets
 // race options
