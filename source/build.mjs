@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // sim files, shared by page and Node
-const SIM = ['sim/smath.js', 'sim/terrain.js', 'sim/track.js', 'sim/car.js', 'sim/shop.js', 'sim/difficulty.js', 'sim/race.js', 'sim/pilot.js', 'sim/state.js', 'sim/events.js', 'sim/awards.js', 'sim/predict.js'];
-const FILES = ['quality.js', ...SIM, 'gpu.js', 'wgsl.js', 'meshes.js', 'scene.js', 'keys.js', 'input.js', 'net.js', 'audio.js', 'commentator.js', 'icons.js', 'hud.js', 'install.js', 'touch.js', 'campaign.js', 'flight.js', 'replay.js', 'trailer.js', 'ending.js', 'rider.js', 'netmenu.js', 'menunav.js', 'main.js']; // concatenation order matters
+const SIM = ['sim/smath.js', 'sim/terrain.js', 'sim/shapes.js', 'sim/track.js', 'sim/car.js', 'sim/shop.js', 'sim/difficulty.js', 'sim/race.js', 'sim/pilot.js', 'sim/state.js', 'sim/events.js', 'sim/awards.js', 'sim/predict.js'];
+const FILES = ['quality.js', ...SIM, 'gpu.js', 'wgsl.js', 'meshes.js', 'trails.js', 'scene.js', 'keys.js', 'input.js', 'net.js', 'audio.js', 'commentator.js', 'icons.js', 'hud.js', 'install.js', 'touch.js', 'campaign.js', 'flight.js', 'replay.js', 'trailer.js', 'ending.js', 'rider.js', 'netmenu.js', 'menunav.js', 'main.js']; // concatenation order matters
 const EARLY = ['fit.js']; // early script: menu size
 const dev = process.argv.includes('--dev'), readable = dev || process.argv.includes('--readable'), simOnly = process.argv.includes('--sim');
 const out = dev ? 'dev.html' : 'index.html';

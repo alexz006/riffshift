@@ -235,10 +235,11 @@ for (const division of [0, 1]) {
     const t = S.trackMake(480061753, 1, division, {len, wid});
     assert.ok(t.jumps.some(([k]) => k === S.TABLE_JUMP), 'short second stage retains table');
   }
+  // These specific outlines are regression fixtures for the classic fallback.
   for (const [seed, p, profile] of [
     [572976931, 4, {wid:2}], [3910, 4, {len:3}], [263259671, 4, {len:-2}], [480061753, 3, {len:-2}]
   ]) {
-    const stock = S.trackMake(seed, p, division), t = S.trackMake(seed, p, division, profile);
+    const stock = S.trackClassic(seed, p, division), t = S.trackClassic(seed, p, division, profile);
     const remaining = t.jumps.map(([k]) => k);
     for (const [kind] of stock.jumps) {
       assert.ok(remaining.includes(kind), 'missing launch ' + [seed, p, kind]);
@@ -246,11 +247,11 @@ for (const division of [0, 1]) {
     }
     assert.ok(S.terrainSignature(t));
   }
-  const fork = S.trackMake(77429315, 3, division, {len:-2});
+  const fork = S.trackClassic(77429315, 3, division, {len:-2});
   assert.ok(fork.isl.some(Boolean) && fork.jumps.length >= 2);
   assert.equal(fork.cross.filter(c => c.kind === 2).length, 2);
 }
-const shortFinal = S.trackMake(92915178, 5, 1, {len:-1});
+const shortFinal = S.trackClassic(92915178, 5, 1, {len:-1});
 assert.ok(shortFinal.cross.some(c => c.kind === 2));
 assert.ok(shortFinal.jumps.some(([k]) => k === S.TABLE_JUMP));
 assert.equal(shortFinal.jumps.filter(([k]) => k === 3).length, 2);
@@ -259,7 +260,7 @@ console.log('PASS tuned laps retain stock crossings and launch types');
 // A reverse arrow must leave a passing lane if it sends cars back into a hazard.
 // Include both placement orders: straights after spills, bends before spills.
 for (const [seed, p] of [[5862, 3], [977, 4], [977, 5]]) {
-  const t = S.trackMake(seed, p, 1, {len:3, wid:2}), a = t.items;
+  const t = S.trackClassic(seed, p, 1, {len:3, wid:2}), a = t.items;
   let pairs = 0;
   for (let i = 0; i < a.length; i += S.ITEM_N) if (a[i] === S.IT_BACK) {
     for (let j = 0; j < a.length; j += S.ITEM_N) {
@@ -285,7 +286,7 @@ console.log('PASS default profile on the final stage');
 
 for (const division of [0, 1]) {
   const base = S.trackMake(13017, 1, division);
-  const t = S.trackMake(13017, 1, division, S.TRACK_DEFAULT);
+  const t = S.trackClassic(13017, 1, division, S.TRACK_DEFAULT);
   assert.ok(Math.abs(t.len - base.len * .8) < 1e-6);
   assert.ok(S.terrainSignature(t) && t.jumps.some(([k]) => k === S.TABLE_JUMP));
   assert.ok((t.outline - 13017) / 7919 < 300, 'short second stage avoids excessive retries');

@@ -3,6 +3,13 @@ const TRACK_LANES = 4;   // rrr3d Map: new Trace(4)
 const TRACK_DS = 4;      // metres between waypoints
 const TRACK_HW = 8;      // road half width, m
 const TRACK_WALL = 1.1;  // wall height
+function wallScale(style) {
+  if (style === 6) return 1 / 3;
+  return style === 2 || style === 4 || style === 5 ? .5 : 1;
+}
+function trackWallHeight(tr) {
+  return tr.trailerWallHeight ?? TRACK_WALL * wallScale(PLANETS[tr.planet]?.road);
+}
 const TRACK_RMIN = 26;   // tightest centre-line radius
 const TRACK_BANK = 9 * D2R; // max banking
 const HUMP_UP = 5, HUMP_DOWN = 3, HUMP_H = 2.4; // hump: rise tiles, fall tiles, height
@@ -16,6 +23,7 @@ const GAP_CLIMB = 7, GAP_CLEAR = 3; // most climb of a hole's run-up, land under
 const JUMP_LAND = 14;    // straight tiles after a jump
 const TR_UQ = new Float64Array(12); // road under a broken bridge's end, for trackRay
 const ISLE_CORNER = 0.7; // radius shared by wall mesh and contacts
+const ISLE_RUN = 3.1; // length of the ramp at an island end
 const ISLE_HW = 2, ISLE_ROAD = 10.5; // island half width, road half width around it
 const TR_HIT = new Float64Array(5); // trackRay result: distance, normal, tile
 // Road items, ITEM_N numbers each: kind, position, normal, tile, metres from start, side offset.
@@ -169,8 +177,22 @@ function trackGrid(P, R2) {
 }
 
 const TRACK_DEFAULT = { len: -2, wid: 2 };
-function trackMake(seed, planet = 0, division = 1, profile = {}) {
-  const pl = clamp(planet | 0, 0, PLANETS.length - 1); let tr = null, s = seed | 0;
+function trackMake(seed, planet = 0, division = 1, profile = {}, primaryOnly = false) {
+  const pl = clamp(planet | 0, 0, PLANETS.length - 1), s = seed | 0;
+  if (profile.len != null && !profile.trailer) {
+    const base = trackClassic(s, pl, division);
+    const slot = clamp(profile.len | 0, -2, 3), wid = clamp(profile.wid | 0, -2, 2);
+    const target = base.len * (.8 + (slot - TRACK_DEFAULT.len) * .08);
+    const form = trackForm(s, pl, division, target, wid, primaryOnly);
+    if (!form && primaryOnly) return null;
+    if (form) return trackFinish(form, seed, form.alt, {len:slot, wid});
+  }
+  return trackClassic(seed, pl, division, profile);
+}
+
+// The unmodified lap is the distance reference, trailer and emergency fallback.
+function trackClassic(seed, pl, division, profile = {}) {
+  let tr = null, s = seed | 0;
   // Saved and network slots -2..3 represent 0..50% above the 80% default.
   // An omitted slot still selects the original circuit (e.g. the trailer).
   const slot = clamp(profile.len | 0, -2, 3);
@@ -224,6 +246,10 @@ function trackMake(seed, planet = 0, division = 1, profile = {}) {
     if (++valid >= 12) break;
   }
   if (!tr) throw new Error('no track for seed ' + seed);
+  return trackFinish(tr, seed, selected, base && (profile.len == null ? { wid } : { len: slot, wid }));
+}
+
+function trackFinish(tr, seed, selected, tuning) {
   const outline = tr.seed;
   tr.seed = seed;
   tr.islandDeck = [];
@@ -231,8 +257,42 @@ function trackMake(seed, planet = 0, division = 1, profile = {}) {
   tr.hash = trackHash(tr); // before the game adds its drawing data
   tr.outline = outline;
   tr.alt = selected;
-  if (base) tr.tuning = profile.len == null ? { wid } : { len: slot, wid };
+  if (tuning) tr.tuning = tuning;
   return tr;
+}
+
+function trackForm(seed, pl, division, target, width, primaryOnly) {
+  const first = shapeIndex(seed), dir = seed & 64 ? 1 : -1;
+  const run = [0, 260, 283, 282, 314, division ? 448 : 318][pl];
+  for (let i=0; i<(primaryOnly ? 1 : 6); i++) {
+    const index = (first + dir*i + 6) % 6;
+    const plan = SHAPE_ROWS[pl][index], style = shapeStyle(pl,index);
+    for (let k=0; k<style.attempts; k++) {
+      const candidate = (seed + Math.imul(1+k+index*11,7919)) | 0;
+      const alt = pl === 1 ? !!(seed & 1) || k >= 3 : pl === 2 ? !!(seed & 2) && k < 5 : pl === 5 && !!(seed & 8) && k < 11;
+      const tight = k >= (pl === 5 ? 9 : 5);
+      const t = trackTry(candidate, pl, division, seed, {plan,style,target,width,run,tight,preferBend:style.classicBends && k < 2}, alt);
+      if (!t || !terrainReady(t,alt)) continue;
+      // Keep total steering below nine quarter turns, including the new bends.
+      if (style.classicBends && t.kap.reduce((sum,v,j) => sum + abs(v)*t.dl[j],0) >= 9*PI/2) continue;
+      if (t.uz.some((z,j) => {
+        const grade = abs(z - t.uz[(j+1)%t.n]) / t.dl[j];
+        if (grade <= .120001) return false;
+        return grade > .2 || !t.cross.some(c => c.kind === 1 &&
+          [c.a,c.b].some(k => min(abs(j-k), t.n-abs(j-k)) <= 26));
+      })) continue;
+      const bridges = t.cross.filter(c => c.kind === 1).length;
+      if (t.cross.length - bridges > 2 || (pl === 5 && bridges < 2)) continue;
+      if (pl >= 4) {
+        t.aspect = shapeAspect(t);
+        if (t.aspect > (pl === 5 && k < 9 ? 1.94 : 2.45)) continue;
+      }
+      t.form = index;
+      t.alt = alt;
+      return t;
+    }
+  }
+  return null;
 }
 
 function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = false) {
@@ -251,10 +311,29 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     P.len = [profile.target - 120, profile.target + 120];
     if (pl === 5) Object.assign(P, FIGS[3], { compact: true });
   }
-  const grid = trackGrid(P, R2); if (!grid) return null;
+  if (profile.plan) {
+    // Keep fast cars rolling. Only the live library uses these radii.
+    const {style,tight} = profile;
+    P.rmin = tight || style.classicBends ? style.compactRadius : style.radius;
+    if (!style.classicBends) {
+      P.rvar = 18;
+      P.wind = style.wind;
+    }
+    if (tight || style.coaster) P.wind = 0;
+    if (style.coaster || style.waves) P.hill = 0;
+    if (pl >= 4) P.hill *= .65;
+    if (pl === 2 && !(originalSeed & 2)) P.jumps = [3,0,2];
+    if (pl === 3 && originalSeed & 4) P.jumps = [3,2,0];
+    P.len = [profile.target * .8, profile.target * 1.2];
+  }
+  const grid = profile.plan ? shapeGrid(profile.plan, P.rmin, profile.target, profile.run, R2, profile.style.coaster) : trackGrid(P, R2);
+  if (!grid) return null;
   const vx = [], vy = [], soft = [], wantX = grid.nx;
   // bend long uncrossed sides (not the longest) into a bow or an S, rockAt: bow centres
   const rockAt = [];
+  // Stage two uses the original broad bows and S bends. Leave the
+  // half-turn tangents clear for the climb and the descent.
+  const classicBends = !profile.plan || profile.style.classicBends;
   { const gx = grid.vx, gy = grid.vy, K = gx.length, len = (k) => hypot(gx[(k + 1) % K] - gx[k], gy[(k + 1) % K] - gy[k]);
     const meets = (k, j) => { const k1 = (k + 1) % K, j1 = (j + 1) % K; if (j === k || j === k1 || j1 === k) return false;
       const ax = gx[k1] - gx[k], ay = gy[k1] - gy[k], bx = gx[j1] - gx[j], by = gy[j1] - gy[j], d = ax * by - ay * bx; if (abs(d) < 1e-9) return false;
@@ -264,17 +343,38 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
       vx.push(gx[k]); vy.push(gy[k]); soft.push(0);
       const L = len(k), E = P.rmin / 0.46 + 8, room = L - 2 * E; let crossed = false; for (let j = 0; j < K; j++) if (meets(k, j)) crossed = true;
       if (k === longest || crossed || room < 96 || R2() >= P.wind) continue;
-      const m = room >= 165 && R2() < 0.5 ? 2 : 1, d = room / (m + 1), ux = (gx[(k + 1) % K] - gx[k]) / L, uy = (gy[(k + 1) % K] - gy[k]) / L, A = clamp(d * 0.45, 20, 30) * (0.85 + 0.15 * R2()); let sg = R2() < 0.5 ? -1 : 1;
+      if (!classicBends && (rockAt.length || room < 150)) continue;
+      const m = profile.style?.offsets || (room >= 165 && R2() < 0.5 ? 2 : 1);
+      const d = room / (m + 1), ux = (gx[(k + 1) % K] - gx[k]) / L, uy = (gy[(k + 1) % K] - gy[k]) / L;
+      const A = classicBends ? clamp(d * 0.45, 20, 30) * (0.85 + 0.15 * R2()) : min(16, d * .19); let sg = R2() < 0.5 ? -1 : 1;
       for (let e = 0; e <= m + 1; e++) { const t = E + d * e, off = e === 0 || e === m + 1 ? 0 : A * sg; if (off) { rockAt.push([gx[k] + ux * t + uy * off * 0.12, gy[k] + uy * t - ux * off * 0.12]); sg = -sg; } vx.push(gx[k] + ux * t - uy * off); vy.push(gy[k] + uy * t + ux * off); soft.push(1); }
     } }
+  if (profile.preferBend && !rockAt.length) return null;
   let minRadius = Infinity;
   const K = vx.length, X = [], Y = [], SUB = 0.5;
+  // Join one short return with a single half-circle. Both tangents must
+  // fit, and the incoming and outgoing straights must be parallel.
+  let sweep = -1, sweepRadius = Infinity;
+  if (profile.style?.sweep) {
+    for (let k=0; k<K; k++) {
+      const a = (k+K-1)%K, b = (k+1)%K, c = (k+2)%K;
+      const ux = vx[k]-vx[a], uy = vy[k]-vy[a], dx = vx[b]-vx[k], dy = vy[b]-vy[k];
+      const wx = vx[c]-vx[b], wy = vy[c]-vy[b], r = hypot(dx,dy)/2;
+      if (profile.style.coaster && abs(r - COASTER_RADIUS) > .001) continue;
+      if (r >= sweepRadius || r > P.rmin*1.65 || r > .46*min(hypot(ux,uy),hypot(wx,wy))) continue;
+      if (abs(ux*dx+uy*dy) > 1e-6 || abs(wx*dx+wy*dy) > 1e-6 || ux*wx+uy*wy >= 0) continue;
+      sweep = k; sweepRadius = r;
+    }
+  }
+  if (profile.style?.coaster && sweep < 0) return null;
   for (let k = 0; k < K; k++) {
     const a = (k + K - 1) % K, c = (k + 1) % K;
     let ax = vx[k] - vx[a], ay = vy[k] - vy[a], bx = vx[c] - vx[k], by = vy[c] - vy[k]; const la = hypot(ax, ay), lb = hypot(bx, by);
     ax /= la; ay /= la; bx /= lb; by /= lb;
     const phi = atan2(ax * by - ay * bx, ax * bx + ay * by), tn = tan(abs(phi) / 2);
-    const rc = soft[k] ? min(220, 0.46 * min(la, lb) / tn) : min(P.rmin + P.rvar * R() * R(), 0.46 * min(la, lb) / tn); if (rc < P.rmin) return null;
+    const rc = sweep >= 0 && (k === sweep || a === sweep) ? sweepRadius :
+      soft[k] ? min(220, 0.46 * min(la, lb) / tn) : min(P.rmin + P.rvar * R() * R(), 0.46 * min(la, lb) / tn);
+    if (rc < P.rmin) return null;
     minRadius = min(minRadius, rc);
     const T = rc * tn, sg = phi < 0 ? -1 : 1, p1x = vx[k] - ax * T, p1y = vy[k] - ay * T, cx = p1x - ay * rc * sg, cy = p1y + ax * rc * sg;
     // straight to this corner's arc, then the arc
@@ -360,7 +460,18 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   // after place 1, near-equal straightness ties go to the first
   const eps = PLANETS[pl].salt ? 1e-7 : 0;
   let i0 = -1, b0 = 1e9; for (let j = 0; j < n; j++) { if (nearX(j, 12)) continue; const b = bend(j, -14, 10); if (b < b0 - eps) { b0 = b; i0 = j; } }
-  if (i0 < 0) return null;
+  // Prefer a short straight for the starting grid. Long straights carry
+  // the launch and the second feature, especially on the last stage.
+  if (profile.plan && pl >= 2) {
+    let best = Infinity;
+    for (let j=0; j<n; j++) {
+      if (nearX(j,16) || bend(j,-14,10)*step > .02) continue;
+      const room = bend(j,-25,22) * step;
+      const score = (room > .05 ? 0 : 1) + R2();
+      if (score < best) { best = score; i0 = j; b0 = 0; }
+    }
+  }
+  if (i0 < 0 || (profile.plan && b0 * step > .02)) return null;
   // heights: three slow waves plus jumps
   const hz = [2 + 3 * R(), 1 + 2 * R(), 0.5 + 1 * R()], hp = [R() * TAU, R() * TAU, R() * TAU];
   const tr = {
@@ -388,8 +499,8 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     items: new Float64Array(0),
   };
   for (let i = 0; i < n; i++) { const j = (i + i0) % n; tr.px[i] = qx[j]; tr.py[i] = qy[j]; tr.kap[i] = kap[j]; tr.back[i] = i; tr.cut[i * 4] = tr.cut[i * 4 + 2] = -9; }
-  // keep room round each bow centre
-  for (const [x, y] of rockAt) { let dm = 1e9; for (let i = 0; i < n; i++) dm = min(dm, hypot(tr.px[i] - S*x, tr.py[i] - S*y)); if (dm - clearance - 3 < 8) return null; R2(); }
+  // Only legacy bows reserve space for a rock at the centre.
+  if (!profile.plan) for (const [x, y] of rockAt) { let dm = 1e9; for (let i = 0; i < n; i++) dm = min(dm, hypot(tr.px[i] - S*x, tr.py[i] - S*y)); if (dm - clearance - 3 < 8) return null; R2(); }
   // features on the lap, used[i]: 1 taken, 2 items still allowed
   const used = new Uint8Array(n), md = (k) => ((k % n) + n) % n;
   const mark = (a, b, v) => { for (let k = a; k <= b; k++) used[md(k)] = v; };
@@ -403,7 +514,8 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     // If only one of several junctions fits, retain the overpass.
     const kind = wantX === 1 && profile.crossings?.some(c => c.kind === 1)
       ? 1 : profile.crossings?.[tr.cross.length]?.kind ?? rolled;
-    tr.cross.push({ a, b, kind, up: R2() < 0.5 ? a : b });
+    const bridge = profile.plan && (pl === 5 || (pl === 4 && (!tr.cross.length || wantX > 3)));
+    tr.cross.push({ a, b, kind: bridge ? 1 : kind, up: R2() < 0.5 ? a : b });
     mark(a - 13, a + 13, 1); mark(b - 13, b + 13, 1);
   }
   // islands on gentle stretches, road widened round them
@@ -461,6 +573,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   // narrow stretches
   for (let q = 0; q < P.narrow; q++) {
     const len = 10 + floor(R2() * 14), at = find(len, 8, 1e9); if (at < 0) continue;
+    if (profile.plan && (pl === 5 || pl === 1) && turn(at-6, at+len+6) < .05) continue;
     mark(at - 6, at + len + 6, 2);
     for (let k = 0; k <= len; k++) wide.push([md(at + k), P.wmin]);
   }
@@ -502,7 +615,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   }
   terrainCrossJump(tr, turn, gapRun);
   terrainStraight(tr, turn, used, gapRun, originalSeed, alt);
-  terrainApply(tr, originalSeed, gapRun, profile.trailer);
+  if (terrainApply(tr, originalSeed, gapRun, profile.trailer, profile.style) === false) return null;
   for (let i = 0; i < n; i++) tr.uz[i] += tr.pz[i]; // road height without jumps
   if (P.gapRun && tr.jumps.some(([, at]) => tr.pz[at] - tr.pz[tr.back[at]] > GAP_CLIMB)) return null;
   for (let i = 0; i < n; i++) {
@@ -614,7 +727,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
         const i = c[floor(R2() * c.length)], room = min(tr.w[i], tr.w[md(i+1)]) - 3;
         const side = R2() * 2 - 1;
         // Leave a clear passing lane on narrow roads, even after a knockback.
-        const edge = extra < 0 ? min(room, 2.5) : 0;
+        const edge = extra < 0 || profile.plan ? min(room, 2.5) : 0;
         put(IT_BACK, i, edge ? (side < 0 ? -1 : 1) * max(edge, abs(side) * room) : side * room);
         mark(i - 6, i + 8, 1);
       }
@@ -648,7 +761,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
 function islandRows(tr, k, dir) {
   const R = ISLE_CORNER, flat = tr.isl[k] - R, dx = tr.mx[k], dy = tr.my[k];
   const len = tr.dl[dir > 0 ? (k + tr.n - 1) % tr.n : k];
-  const run = min(3.1, len - R - .1);
+  const run = min(ISLE_RUN, len - R - .1);
   return Array.from({length:dir ? 9 : 1}, (_, step) => {
     const angle = dir ? step*PI/16 : PI/2, width = flat + R*sin(angle);
     return [-1,1].map(sg => [[width,0],[width-.1,TRACK_WALL*.27],[width-.17,TRACK_WALL]].map(([d,z]) => {

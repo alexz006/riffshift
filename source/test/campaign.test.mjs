@@ -4,6 +4,8 @@ import { runInNewContext } from 'node:vm';
 import * as sim from '../../server/sim.mjs';
 
 const source = readFileSync(new URL('../src/campaign.js', import.meta.url), 'utf8');
+const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const cache = main.slice(main.indexOf('const tracks ='),main.indexOf('// swap a car'));
 const last = sim.PLANETS.length - 1, mustang = sim.CAR_TYPES.findIndex(c => c.id === 'mustang');
 const devil = sim.CAR_TYPES.findIndex(c => c.id === 'devildriver');
 const save = { v: 1, up: {}, car: 0, money: 100000, driver: 0, planet: last, track: 7, points: 2000,
@@ -12,10 +14,10 @@ const store = new Map(), els = {};
 const shows = [];
 function load(data) {
   store.set('scrapCamp', JSON.stringify(data));
-  return runInNewContext(source + '\n({ ending: campEnding, camp, applyLocalBotTuning, campFinish, campCars, raceCars, localCar, campRace, singleRivals, shopOf, CHARGE_MAX, takeCar, extraTrade, shelf: advanced => { advancedShop = advanced; return extraShop(shopOf(camp.car), camp.ch.extras || []); }, buy: t => { campSee = t; return campAct("buy"); }, note: () => campRes.note, act: campAct, car: () => optCar, html: () => $("cg").innerHTML, single: () => { campScr = "single"; campDraw(); } })', {
+  return runInNewContext(source + '\n' + cache + '\n({ campForm, campCircuitSeed, selectedSeed: () => lastCircuit?.seed, trackOf, ending: campEnding, camp, applyLocalBotTuning, campFinish, campCars, raceCars, localCar, campRace, singleRivals, shopOf, CHARGE_MAX, takeCar, extraTrade, shelf: advanced => { advancedShop = advanced; return extraShop(shopOf(camp.car), camp.ch.extras || []); }, buy: t => { campSee = t; return campAct("buy"); }, note: () => campRes.note, act: campAct, car: () => optCar, html: () => $("cg").innerHTML, single: () => { campScr = "single"; campDraw(); } })', {
     replayTake() {}, replayRest() {}, replayOffer() {}, replayOpen: async () => 0, replayLoad: async () => new Map(), replayShow: (clips, who) => who, endingOn: false, endingRun: async (show) => { shows.push(await show); }, voiceNew() {}, musicStop() {}, raceNew: async () => 0, document: { createElement: () => ({ getContext: () => null }) }, track: null, icon: name => name, getComputedStyle: () => ({}),
     ...sim, PAINTS: Array(8), optDriver: 0, innerWidth: 1280, innerHeight: 720, addEventListener() {},
-    facePosition: () => "0 0", optLevel: 1, optCar: 0, optPlanet: last, optLaps: 3, optBots: 5, optPaint: 0, raceSeed: 1, $: (id) => els[id] ??= { addEventListener() {}, appendChild() {}, querySelectorAll() { return []; }, style: { setProperty() {} } },
+    facePosition: () => "0 0", optLevel: 1, optCar: 0, optPlanet: data.planet, optLaps: 3, optBots: 5, optPaint: 0, raceSeed: 1, $: (id) => els[id] ??= { addEventListener() {}, appendChild() {}, querySelectorAll() { return []; }, style: { setProperty() {} } },
     kept: (k, d) => store.get(k) ?? d, keep: (k, v) => store.set(k, v),
     race: { place: [0, 1, 2], desc: [{}, {}, {}] }
   });
@@ -53,12 +55,26 @@ assert.equal(game.note(), 'Campaign won!');
 assert.equal(game.shopOf(mustang), undefined);
 assert.equal(game.localCar(mustang), 0);
 assert.equal(game.localCar(devil), devil);
-for (const level of [0, 1, 2]) for (const place of [-1, 0, 1, 2, 3, 4, 5]) {
+for (const level of [0, 1, 2]) for (const place of [0, 1, 2, 3, 4, 5]) {
   const r = { level, n: 2, bot: [0, 1], kTorque: [1, 0] }, base = sim.DIFFICULTY[level], own = { 1: [[0.525, 0.8], [0.525, 0.7625]], 2: [[1, 1], [1, 0.925], [1, 0.85]] }[level]?.[place] ?? [base.behind, base.corner];
   game.applyLocalBotTuning(r, place);
   assert.deepEqual({ ...r.botRules }, { ...base, behind: own[0], corner: own[1] });
   assert.deepEqual(r.kTorque, [1, base.baseTorque]);
 }
+for (const corner of [-20, 0, 20]) {
+  store.set('scrapBotOffsets', JSON.stringify({ corner }));
+  const single = load(save);
+  for (const level of [0,1,2]) for (let planet=0; planet<=last; planet++) {
+    const r = { level, track: { planet }, n: 2, bot: [0,1], kTorque: [1,0] };
+    single.applyLocalBotTuning(r, -1);
+    const base = sim.DIFFICULTY[level];
+    const pace = level === 2 ? [1.05,1.05,1.05,1.05,.95,.8][planet] : base.corner;
+    assert.deepEqual({ ...r.botRules }, { ...base, corner: pace + corner/100 });
+    assert.deepEqual(r.kTorque, [1, base.baseTorque]);
+  }
+}
+store.delete('scrapBotOffsets');
+assert.equal(sim.DIFFICULTY[2].corner, .85);
 console.log("PASS Veteran and Warrior rivals chase harder on the first places of the campaign only");
 for (let p = 0; p <= last; p++) {
   game.camp.planet = p;
@@ -252,3 +268,25 @@ for (const seed of [20261207, 19839, 977]) for (let p = 0; p <= last; p++) {
   }
 }
 console.log('PASS Campaign track features by division and full rules outside campaign');
+
+for (let planet=0;planet<=last;planet++) {
+  const state = {...save,planet,salt:977,ps:save.ps.slice()};
+  const g = load(state), forms = [];
+  for (let division=0;division<2;division++) for (let j=0;j<8;j++) {
+    g.camp.ps[planet] = division;
+    g.camp.track = j;
+    const seed = g.campCircuitSeed(), preview = g.trackOf(seed,division);
+    assert.equal(g.selectedSeed(),seed,'campaign did not need the fallback seed');
+    assert.equal(preview.form,g.campForm());
+    assert.equal(preview,g.trackOf(g.campCircuitSeed(),division),'preview and race use the same circuit');
+    forms.push(preview.form);
+    if (j === 4) {
+      const resumed = load(g.camp);
+      assert.equal(resumed.campCircuitSeed(),seed);
+      assert.equal(resumed.trackOf(seed,division).hash,preview.hash);
+      assert.equal(sim.trackMake(seed,planet,division,sim.TRACK_DEFAULT).hash,preview.hash);
+    }
+  }
+  for (let j=0;j+6<=forms.length;j++) assert.equal(new Set(forms.slice(j,j+6)).size,6);
+}
+console.log('PASS campaign cycles all six forms, including after reload and division changes');

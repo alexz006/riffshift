@@ -156,6 +156,35 @@ const raceCarOn = (t, p) => t !== MUSTANG && carOn(t, p);
 const localCar = v => { const t = clamp(v | 0, 0, CAR_TYPES.length - 1); return t === MUSTANG ? 0 : t; };
 const raceCars = p => CAR_ORDER.filter(t => raceCarOn(t, p));
 const campSeed = () => (Math.imul(camp.salt ^ (camp.planet * 97 + camp.ps[camp.planet] * 13 + camp.track + 1), 0x9e3779b1) >>> 1) || 1;
+// Continue the shuffled order across both divisions.
+function campForm() {
+  const order = [0,1,2,3,4,5];
+  const state = new Int32Array([camp.salt ^ Math.imul(camp.planet+1, 0x9e3779b1)]);
+  for (let i=order.length-1;i>0;i--) {
+    const j = floor(rngStep(state,0)*(i+1));
+    [order[i],order[j]] = [order[j],order[i]];
+  }
+  return order[(camp.ps[camp.planet]*CAMP_RACES + camp.track) % order.length];
+}
+
+let lastCircuit;
+function campCircuitSeed() {
+  const base = campSeed(), form = campForm(), division = camp.ps[camp.planet];
+  const key = [camp.planet,division,base,form,trackOffsets.len,trackOffsets.wid].join(':');
+  if (lastCircuit?.key === key) return lastCircuit.seed;
+  // Preview and race share the first seed that fits the requested family.
+  let attempts = 0;
+  for (let k=0; k<192 && attempts<6; k++) {
+    const seed = (base + Math.imul(k, 0x45d9f3b)) & 0x7fffffff;
+    if (!seed || shapeIndex(seed) !== form) continue;
+    attempts++;
+    if (trackOf(seed,division,trackOffsets,true)?.form === form) {
+      lastCircuit = {key,seed};
+      return seed;
+    }
+  }
+  return base;
+}
 // Swap comparable cars per race, keeping division equipment and the boss:
 // one Mantix on the opening planet, a rotating Havex slot on Infernox.
 function campaignRivals(p, division, seed) {
@@ -239,8 +268,10 @@ for (const key of Object.keys(botFields)) {
 }
 // Campaign rivals by level and place: Warrior has the rrr3d catch-up (185%), the rest is own.
 const CAMP_CHASE = { 1: [{ behind: 0.525, corner: 0.8 }, { behind: 0.525, corner: 0.7625 }], 2: [{ behind: 1, corner: 1 }, { behind: 1, corner: 0.925 }, { behind: 1 }] };
+const SINGLE_WARRIOR_CORNER = [1.05, 1.05, 1.05, 1.05, .95, .80];
 function applyLocalBotTuning(r, place = -1) {
   const rules = { ...DIFFICULTY[r.level], ...CAMP_CHASE[r.level]?.[place] };
+  if (place === -1 && r.level === 2) rules.corner = SINGLE_WARRIOR_CORNER[r.track.planet];
   for (const key of Object.keys(botFields)) rules[key] = max(0, rules[key] + botOffsets[key] / 100);
   r.botRules = Object.freeze(rules);
   for (let i = 0; i < r.n; i++) if (r.bot[i]) r.kTorque[i] = rules.baseTorque;
@@ -368,7 +399,7 @@ const CAR_COL = ['#c0392b', '#e8a23a', '#3c8fd0', '#4fa35a', '#7a55c7', '#c0392b
 // car shown behind the screens
 async function campView(type) {
   optPlanet = camp.planet; optDriver = camp.driver; optPaint = camp.paint; optCar = type < 0 ? 0 : type;
-  await raceNew(campSeed(), true);
+  await raceNew(campCircuitSeed(), true);
 }
 // Garage car thumbnails rendered by the scene, per planet
 let campTh = [], campThAt = -1;
@@ -681,7 +712,7 @@ async function campAct(a) {
     try { await campView(camp.car); campThumbs(); } finally { campShow('pl'); }
     return;
   }
-  else if (k === 'go') { if (camp.car < 0) return; campMsg = ''; raceSeed = campSeed(); optPlanet = camp.planet; await raceStart(); return; }
+  else if (k === 'go') { if (camp.car < 0) return; campMsg = ''; optPlanet = camp.planet; raceSeed = campCircuitSeed(); await raceStart(); return; }
   else if (k === 'resume') { raceOn(); return; }
   else if (k === 'giveup') { held = false; musicStop(); campFinish(true); return campReturn(); }
   else if (k === 'after') { musicStop(); return campReturn(); }

@@ -1038,7 +1038,9 @@ function skimmerMesh(d) {
     for (let u = 0; u < U; u++) { const [x, y] = path[u], [ox, oy] = out[u], row = [], dr = [], k = u % 20 === 0 ? 1.045 : 1;
       for (let v = 0; v < V; v++) { const a = v / V * TAU, c = cos(a), sn = sin(a), r = 0.2 * k * sign(c) * abs(c) ** 0.5 + (v === 0 ? 0.024 : v === 1 || v === V - 1 ? 0.016 : 0); row.push([x + ox * r, y + oy * r, g + 0.205 + 0.2 * k * sign(sn) * abs(sn) ** 0.5]); dr.push([ox * c, oy * c, sn]); }
       P.push(row); dir.push(dr); }
-    mSkin(m, P, RUB, 1, (u, v) => dir[u][v]); }
+    const start = m.v.length;
+    mSkin(m, P, RUB, 27, (u, v) => dir[u][v]);
+    for (let j = start; j < m.v.length; j += MV) m.v[j + 10] = m.v[j + 2] - g; }
   mLoft(m, [[-1.74, 0.6, g + 0.12, H - 0.06, 4], [0, 0.84, g + 0.1, H - 0.06, 4], [1.66, 0.5, g + 0.12, H - 0.06, 4]], 20, BLK, 1); // underside
   // deck rising from a bead on the skirt
   { const rows = [[-0.03, 0.36], [0, 0.4], [0.006, 0.435], [-0.02, 0.465], [-0.09, 0.49], [-0.3, 0.515]].map(([o, z]) => path.map((p, u) => [p[0] + out[u][0] * o, p[1] + out[u][1] * o, g + z]));
@@ -2797,9 +2799,10 @@ function lampMesh5() {
   }
   return m;
 }
+const FOGMIRE_WALL_DROP = (TRACK_WALL - .12) * (1 - wallScale(4));
 const GATE4_TIP = [6.9, 6.1, 7.3, 6.45, 7.05]; // heights of the five lit spike ends
 function gateMesh4(hw) {
-  const m = mNew(), Y = hw + 0.62, T = TRACK_WALL, bo = [0.9, 0.3, 0.3], M = 16, rn = (a) => { const r = sin(a * 12.9898) * 43758.5453; return r - floor(r); };
+  const m = mNew(), Y = hw + 0.62, T = TRACK_WALL - FOGMIRE_WALL_DROP, bo = [0.9, 0.3, 0.3], M = 16, rn = (a) => { const r = sin(a * 12.9898) * 43758.5453; return r - floor(r); };
   const lump = (x, y, z) => sin(x * 2.3 + y * 1.1 + 0.7) * sin(y * 1.9 + z * 2.7 + 2.1) * 0.6 + sin(x * 5.1 + z * 4.3) * sin(y * 4.7 + z * 1.3 + 1.0) * 0.4;
   // smooth lumpy tube through [x, y, z, r] points
   const tube = (P, seg, wob = 0.12, sw = 1, vf = null) => { const R = []; for (let k = 0; k < P.length; k++) { const a = P[max(k - 1, 0)], b = P[min(k + 1, P.length - 1)]; let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2]; const l = hypot(tx, ty, tz) || 1; tx /= l; ty /= l; tz /= l;
@@ -2861,9 +2864,10 @@ function ballMineMesh() {
 }
 // ---- road items: oil pools and bonus signs
 // Slowing heap (sand, snow) in colour c
+const SLOW_HEAP = [[0, 0, 1.2, 0.1], [0.8, 0.5, 0.75, 0.07], [-0.85, 0.4, 0.66, 0.08], [-0.4, -0.85, 0.72, 0.06], [0.8, -0.65, 0.6, 0.07], [1.45, 0, 0.34, 0.04], [-1.3, -0.35, 0.36, 0.04]];
 function slowMesh(c) {
-  const m = mNew(), P = [[0, 0, 1.2, 0.1], [0.8, 0.5, 0.75, 0.07], [-0.85, 0.4, 0.66, 0.08], [-0.4, -0.85, 0.72, 0.06], [0.8, -0.65, 0.6, 0.07], [1.45, 0, 0.34, 0.04], [-1.3, -0.35, 0.36, 0.04]];
-  P.forEach(([x, y, r, h], k) => { const d = 0.9 + (k % 3) * 0.05, cc = [c[0] * d, c[1] * d, c[2] * d]; mCyl(m, [x, y, 0.002], [x, y, h * 0.5], r, r * 0.8, 20, cc, 1, 0); mCyl(m, [x, y, h * 0.5], [x, y, h], r * 0.8, r * 0.4, 20, cc, 1, 0); mCyl(m, [x, y, h], [x, y, h + 0.012], r * 0.4, 0.01, 20, cc, 1, 0); });
+  const m = mNew(), P = SLOW_HEAP;
+  P.forEach(([x, y, r, h], k) => { const d = 0.9 + (k % 3) * 0.05, cc = [c[0] * d, c[1] * d, c[2] * d]; mCyl(m, [x, y, 0.002], [x, y, h * 0.5], r, r * 0.8, 20, cc, 28, 0); mCyl(m, [x, y, h * 0.5], [x, y, h], r * 0.8, r * 0.4, 20, cc, 28, 0); mCyl(m, [x, y, h], [x, y, h + 0.012], r * 0.4, 0.01, 20, cc, 28, 0); });
   return m;
 }
 // Ice patch for the cold planet: rime rim, dark ice middle
@@ -2993,6 +2997,17 @@ function wallMesh(tr, depth, style = 0) {
   if (style === 5) depth = max(depth, 2.0);
   const zg5 = style === 5 ? Math.min(...tr.pz) - MOJAVE_DUST_DEPTH : 0;
   const prof = style === 6 ? [[0,0],[.15,.21],[.24,TRACK_WALL],[.24,TRACK_WALL],[.97,TRACK_WALL],[.97,TRACK_WALL],[1.32,-depth]] : style === 4 ? [[0, 0], [0.08, 0.3], [0.16, TRACK_WALL - 0.12], [0.16, TRACK_WALL - 0.12], [0.06, TRACK_WALL + 0.02], [0.22, TRACK_WALL + 0.2], [0.6, TRACK_WALL + 0.26], [1.0, TRACK_WALL + 0.14], [1.2, TRACK_WALL - 0.12], [1.08, TRACK_WALL - 0.42], [0.86, TRACK_WALL - 0.5], [0.86, TRACK_WALL - 0.5], [0.86, -1.35], [0.98, -1.5], [0.9, -depth]] : style === 5 ? [[0, 0], [0.12, 0.36], [0.3, TRACK_WALL], [0.3, TRACK_WALL], [1.05, TRACK_WALL - 0.04], [1.05, TRACK_WALL - 0.04], [1.3, -depth]] : style ? [[0, 0], [0.1, 0.34], [0.3, TRACK_WALL], [0.3, TRACK_WALL], [0.37, TRACK_WALL], [0.37, TRACK_WALL], [0.62, -depth]] : [[0, 0], [0.1, 0.3], [0.17, TRACK_WALL], [0.17, TRACK_WALL], [0.55, TRACK_WALL], [0.55, TRACK_WALL], [0.62, -depth]], P = prof.length, EX = prof[P - 1][0];
+  const scale = wallScale(style), wallTop = TRACK_WALL * scale;
+  // Keep the material coordinates of the inner lights and the size of the caps.
+  const faceScale = style === 4 ? 1 : scale;
+  if (faceScale !== 1) {
+    for (let p = 1; p <= 5; p++) prof[p][1] *= faceScale;
+  }
+  // Shorten the inner wall and translate its entire rounded cap intact.
+  if (style === 4) {
+    prof[1][1] *= wallScale(4);
+    for (let p = 2; p <= 11; p++) prof[p][1] -= FOGMIRE_WALL_DROP;
+  }
   // style 4: the roll swells and thins along the lap
   const pxf = (p, k, side) => style === 4 && p > 4 && p < 10 ? prof[p][0] * (0.9 + 0.25 * (0.5 + 0.5 * sin(k * 0.83 + side * 2.1) * sin(k * 0.31 + 1.3))) : prof[p][0];
   const pz = (p, k, side) => { if (style === 4) return prof[p][1] + (p > 4 && p < 9 ? 0.1 * sin(k * 1.37 + side * 1.9) * sin(k * 0.53 + 0.7) : 0); if (!style || style > 2 || p < 2 || p > 5) return prof[p][1]; const r = sin(k * 12.9898 + side * 78.233) * 43758.5453; return prof[p][1] * (0.72 + 0.62 * (r - Math.floor(r))); };
@@ -3003,7 +3018,7 @@ function wallMesh(tr, depth, style = 0) {
     const base = v.length / NF, sg = side ? -1 : 1; // left edge: outwards is +left
     for (let i = 0; i <= n; i++) {
       const k = i % n, o = k * 12 + (side ? 3 : 0), ox = -tr.my[k] * sg, oy = tr.mx[k] * sg, s = i === n ? tr.len : tr.sd[k];
-      for (let p = 0; p < P; p++) v.push(q[o] + ox * pxf(p, k, side), q[o + 1] + oy * pxf(p, k, side), q[o + 2] + pz(p, k, side), ox * pn[p][0], oy * pn[p][0], pn[p][1], pz(p, k, side), s, -tr.kap[k] * sg, style === 4 ? (p < 3 ? 0 : p < 11 ? 2 : 1) : p > 4 ? 1 : 0, 0);
+      for (let p = 0; p < P; p++) v.push(q[o] + ox * pxf(p, k, side), q[o + 1] + oy * pxf(p, k, side), q[o + 2] + pz(p, k, side), ox * pn[p][0], oy * pn[p][0], pn[p][1], pz(p, k, side) / (p < 5 ? faceScale : 1), s, -tr.kap[k] * sg, style === 4 ? (p < 3 ? 0 : p < 11 ? 2 : 1) : p > 4 ? 1 : 0, 0);
     }
     for (let i = 0; i < n; i++) {
       if (tr.gap[i] >> side & 1) continue;
@@ -3198,9 +3213,9 @@ function wallMesh(tr, depth, style = 0) {
         strip(side, (w) => {
           const hT = w.hT, h = hT + w.Hh, B = w.B;
           const mask = smooth(0.5, 0.7, vn(w.u / 6.5, 3.5, 95 + side));
-          const Li = (hT - 0.5) * (0.35 + 0.65 * vn(w.u / 1.3, 2.5, 91 + side));
-          const z1 = hT - 0.15 - Li * 0.45, z2 = hT - 0.25 - Li;
-          const inner = (z, offset) => mix(.36, .1 + .2 * (z - .34) / (hT - .34) + offset, mask);
+          const Li = (hT - 0.5 * scale) * (0.35 + 0.65 * vn(w.u / 1.3, 2.5, 91 + side));
+          const z1 = hT - 0.15 * scale - Li * 0.45, z2 = hT - 0.25 * scale - Li;
+          const inner = (z, offset) => mix(.36, .1 + .2 * (z - prof[1][1]) / (hT - prof[1][1]) + offset, mask);
           const L = tongue(side, w.u);
           const outer = FX_RIME > 1 ? [
             [1.8+B,h+.42], [1.98+B,h+.12], [2.04+B,h-.3-L*.3],
@@ -3248,7 +3263,7 @@ function wallMesh(tr, depth, style = 0) {
       const P = (w, X, Z, r) => [w.x + w.ox * X, w.y + w.oy * X, w.z + Z, r, Z, w.s];
       if (style === 4) {
         // style 4: bone ribs from under the roll to a knuckle, then round under the body
-        const tile = tr.len / n, per = max(1, round(tile / (FX_CAPS > 1 ? 0.8 : 1.6))), zt = TRACK_WALL - 0.4, zb = -1.3;
+        const tile = tr.len / n, per = max(1, round(tile / (FX_CAPS > 1 ? 0.8 : 1.6))), zt = TRACK_WALL - FOGMIRE_WALL_DROP - 0.4, zb = -1.3;
         for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue;
           for (let c = 0; c < per; c++) { const w = at(i, (c + 0.5) / per, side), Q = (X, Z, r) => [w.x + w.ox * X, w.y + w.oy * X, w.z + Z, r, 60, w.s];
             pipe([Q(1.0, zt + 0.06, 0.23), Q(0.98, zt - 0.2, 0.15), Q(0.97, zt - 0.6, 0.105), Q(0.97, zb + 0.45, 0.105), Q(0.98, zb + 0.15, 0.14), Q(0.99, zb, 0.18), Q(0.99, zb - 0.08, 0.1), Q(1.0, zb - 0.2, 0.17), Q(0.97, -depth + 0.2, 0.12), Q(0.8, -depth - 0.1, 0.1), Q(0.4, -depth - 0.05, 0.04)], FX_CAPS > 1 ? 6 : 5, [tr.dx[i], tr.dy[i], 0]); } }
@@ -3283,11 +3298,11 @@ function wallMesh(tr, depth, style = 0) {
           let ox = -mix(tr.my[i], tr.my[j], t) * sg, oy = mix(tr.mx[i], tr.mx[j], t) * sg; const ol = hypot(ox, oy) || 1;
           const w = { x: mix(q[o], q[o2], t), y: mix(q[o + 1], q[o2 + 1], t), z: mix(q[o + 2], q[o2 + 2], t), ox: ox / ol, oy: oy / ol, s: mix(tr.sd[i], i === n - 1 ? tr.len : tr.sd[j], t) };
           const big = (0.5 + 0.5 * sin(w.s * 0.11 + side * 2.1)) * (0.5 + 0.5 * sin(w.s * 0.027 + 1.3 + side));
-          fin5(w, tr.dx[i], tr.dy[i], 0.68, TRACK_WALL - 0.08, min(0.42 + 0.25 * r2, tile / per * 0.46), 0.2 + 0.07 * r3, 0.4 + 1.15 * big + 0.35 * r1, (r2 - 0.5) * 0.5 + 0.22, -tr.kap[i] * sg > 0.009); } }
+          fin5(w, tr.dx[i], tr.dy[i], 0.68, wallTop - 0.08, min(0.42 + 0.25 * r2, tile / per * 0.46), 0.2 + 0.07 * r3, 0.4 + 1.15 * big + 0.35 * r1, (r2 - 0.5) * 0.5 + 0.22, -tr.kap[i] * sg > 0.009); } }
     }
     // style 5 vent: three tall plates grown from the barrier, lit slits
     const spire = (bx, by, bz, ox, oy, tx, ty, s) => { for (const [al, Hh, L, ln] of [[0, 3.5, 0.8, 0.5], [1.75, 2.3, 0.62, -0.3], [-1.65, 1.8, 0.55, 0.35]]) { const w = { x: bx + tx * al, y: by + ty * al, z: bz + 1.5, ox, oy, s: s + al };
-      fin5(w, tx, ty, 0.38, TRACK_WALL - 0.08, L, 0.3, Hh, ln, 1); const e = [w.x + tx * ln + ox * 0.38, w.y + ty * ln + oy * 0.38, w.z + TRACK_WALL + Hh]; lamps.push([e[0] - ox * 0.4, e[1] - oy * 0.4, e[2] - Hh * 0.45]); vents.push([e[0], e[1], e[2], ox, oy]); } };
+      fin5(w, tx, ty, 0.38, wallTop - 0.08, L, 0.3, Hh, ln, 1); const e = [w.x + tx * ln + ox * 0.38, w.y + ty * ln + oy * 0.38, w.z + wallTop + Hh]; lamps.push([e[0] - ox * 0.4, e[1] - oy * 0.4, e[2] - Hh * 0.45]); vents.push([e[0], e[1], e[2], ox, oy]); } };
     // lit eight-faced crystal lamp, kind 1
     const gem = (x, y, z, r, rz, s) => { const c0 = v.length / NF; for (const [dx, dy, dz] of [[r, 0, 0], [0, r, 0], [-r, 0, 0], [0, -r, 0], [0, 0, rz], [0, 0, -rz]]) v.push(x + dx, y + dy, z + dz, dx / r || 0, dy / r || 0, dz / rz || 0, -1, s, 0, 0, 1);
       for (let e = 0; e < 4; e++) ix.push(c0 + e, c0 + (e + 1) % 4, c0 + 4, c0 + (e + 1) % 4, c0 + e, c0 + 5); lamps.push([x, y, z]); };
@@ -3333,10 +3348,10 @@ function wallMesh(tr, depth, style = 0) {
         const side = fr(sin((k + tr.seed % 997)*127.1+311.7)*43758.5453) < .5 ? 0 : 1;
         if (tr.isl[k] || tr.back[k] !== k || tr.deck[k] || tr.crossRoad[k] >= 0 ||
             tr.gap.slice(k-4,k+5).some(g => g & (4 | (1 << side)))) continue;
-        const sg = side ? -1 : 1, taper = (EX-prof[5][0])/(TRACK_WALL+depth);
+        const sg = side ? -1 : 1, taper = (EX-prof[5][0])/(wallTop+depth);
         const mount = i => {
           const o = i*12+side*3, h = (.29 - 1.66)*.5; // midway between the two wallForge seams
-          const d = sg*(prof[5][0]+taper*(TRACK_WALL-h));
+          const d = sg*(prof[5][0]+taper*(wallTop-h));
           return [q[o]-tr.my[i]*d,q[o+1]+tr.mx[i]*d,q[o+2]+h];
         };
         const A=mount(k), B=mount(k+1), x=(A[0]+B[0])*.5, y=(A[1]+B[1])*.5, z=(A[2]+B[2])*.5;

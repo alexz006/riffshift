@@ -99,10 +99,15 @@ try {
   const other = await enter(d.cookie, 'Mirror');
   const told = async (c, t) => { for (let i = 0; i < 20; i++) { const m = c.take(t); if (m) return m; await turn(); net.pump(); } return {}; };
   const score = async () => { rich.send({ t: 'ready', on: true }); await load(rich); drive(rich); const m = await step(() => rich.take('end'), 'end').then(() => told(rich, 'score')); rich.bin = null; return m; };
-  let m; for (let i = 0; i < 6 && !(m && m.points); i++) m = await score();
+  let m;
+  for (let i = 0; i < 6 && !m?.points; i++) {
+    m = await score();
+    const update = await other.wait('me');
+    check(update.earned === m.earned && (m.points || update.earned === 10000),
+      'another page receives the total for this race', 'attempt ' + (i + 1) + ', total ' + update.earned);
+  }
   let book1 = (await post({ op: 'open' }, d.cookie)).earned;
   check(m.points > 0 && m.points === pointsOf(m.mask) && m.saved && m.earned === 10000 + m.points && book1 === m.earned, 'a Quick Race pays its awards once, after they are written', `${m.points} points, mask ${m.mask}`);
-  check((await other.wait('me')).earned === m.earned, 'another page of the player hears of them');
   // the connection is lost between the own finish and the end
   {
     const mine = () => db.who(a.cookie.split('=')[1]).earned, mate = await enter((await post({ op: 'open' })).cookie, 'Mate'); mate.send({ t: 'join', code: rich.room.code }); await until(() => rich.room.seats.length === 2, 'mate');

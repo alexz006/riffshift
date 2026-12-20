@@ -155,7 +155,29 @@ function terrainRun({ tr, random, busy, dz, fit }, heights, spacing) {
   return false;
 }
 
-function terrainApply(tr, seed, gapRun, trailer) {
+// Measure the finished arc in driving order, after mirroring and resampling.
+// The exit reverses the grade. Keep the start grid and jump envelopes clear.
+function terrainCoaster({ tr, busy, dz, fit }, direction) {
+  for (let i=0; i<tr.n; i++) {
+    if (abs(tr.kap[i]) < .012) continue;
+    const start = i;
+    let angle = 0;
+    while (i<tr.n && tr.kap[i]*sign(tr.kap[start]) > .012) angle += abs(tr.kap[i++])*TRACK_DS;
+    if (abs(angle-PI) > .22) continue;
+    const span = i-start;
+    let free = 0;
+    while (start+free<tr.n && !busy[start+free] && free<2*span) free++;
+    const exit = min(span, free-span);
+    if (exit < 29) return false;
+    const height = direction * min(10, .29 * exit);
+    for (let j=0; j<span; j++) dz[start+j] = height * sstep(0,span,j);
+    for (let j=0; j<exit; j++) dz[i+j] = height * (1-sstep(0,exit,j));
+    return fit() && direction*(tr.pz[i]-tr.pz[start]) >= 4;
+  }
+  return false;
+}
+
+function terrainApply(tr, seed, gapRun, trailer, style) {
   const build = TERRAIN[tr.planet];
   if (!build) return;
   const { n, px, py, pz } = tr, state = new Int32Array([seed ^ 0x4ab79d13]);
@@ -209,6 +231,15 @@ function terrainApply(tr, seed, gapRun, trailer) {
     return accepted;
   }
   const ctx = { tr, seed, random, wrap, busy, dz, fit };
+  if (style?.coaster) {
+    if (!terrainCoaster(ctx, style.coaster)) return false;
+    // Leave the return intact and add a gentler roll on the opposite leg.
+    terrainRun(ctx, [0,5,-4,0], 40);
+    return true;
+  }
+  if (style?.waves) return style.waves > 0
+    ? terrainRun(ctx, [0,6,-6,6,-6,6,0], 44)
+    : terrainRun(ctx, [0,-5,5,-5,5,-5,0], 42);
   if (!trailer && tr.planet === 0) {
     if (terrainRun(ctx, seed & 1 ? [0, 3, -3, 0] : [0, 4, 0], 32)) return;
   }

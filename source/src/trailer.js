@@ -23,6 +23,8 @@ const TRAILER_REELS = [
 
 function trailerRace(p) {
   const track=trackMake(901+p,p,p&1,{trailer:true}), types=CAR_TYPES.map((_,i)=>i).filter(i=>carOn(i,p));
+  // Preserve the Infernox jump and finish timings in the scripted footage.
+  if (p===5) track.trailerWallHeight=TRACK_WALL;
   const desc=Array.from({length:6},(_,i)=>({type:types[(i+p)%types.length],driver:i?i+3:0}));
   const r=raceMake({track,cars:6,laps:1,seed:77+p,level:2,desc,bots:[0,1,1,1,1,1],grid:[5,0,1,2,3,4],money:true});
   r.paint=Uint8Array.of(0,1,2,3,4,5);

@@ -8,10 +8,12 @@ const keysOut = [0, 0], botOut = [0, 0], btnA = new Uint8Array(8), steerA = new 
 const tracks = new Map();
 const tkey = (seed, division = 1, profile = trackOffsets) =>
   [optPlanet, division, seed, profile.len, profile.wid].join(':');
-function trackOf(seed, division = 1, profile = trackOffsets) {
+function trackOf(seed, division = 1, profile = trackOffsets, primaryOnly = false) {
   const key = tkey(seed, division, profile);
   if (!tracks.has(key)) {
-    tracks.set(key, trackMake(seed, optPlanet, division, profile));
+    const circuit = trackMake(seed, optPlanet, division, profile, primaryOnly);
+    if (!circuit) return null;
+    tracks.set(key, circuit);
     if (tracks.size > 12) tracks.delete(tracks.keys().next().value);
   }
   return tracks.get(key);

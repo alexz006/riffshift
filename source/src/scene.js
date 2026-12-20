@@ -11,7 +11,8 @@ const frameBGL = device.createBindGroupLayout({ entries: [
   { binding: 1, visibility: SS.FRAGMENT, texture: { sampleType: 'depth' } },
   { binding: 2, visibility: SS.FRAGMENT, sampler: { type: 'comparison' } },
   { binding: 3, visibility: SS.FRAGMENT, texture: {} }, { binding: 4, visibility: SS.FRAGMENT, sampler: {} },
-  { binding: 5, visibility: SS.FRAGMENT, texture: {} }, { binding: 6, visibility: SS.FRAGMENT, sampler: {} }] });
+  { binding: 5, visibility: SS.FRAGMENT, texture: {} }, { binding: 6, visibility: SS.FRAGMENT, sampler: {} },
+  { binding: 7, visibility: SS.FRAGMENT, texture: {} }] });
 const shadowBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.VERTEX, buffer: {} }] });
 const frameLay = device.createPipelineLayout({ bindGroupLayouts: [frameBGL] }), shadowLay = device.createPipelineLayout({ bindGroupLayouts: [shadowBGL] });
 const tSun = tex(max(SH_N, 1), max(SH_N, 1), DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), sunV = tSun.createView();
@@ -28,7 +29,7 @@ const PANO_X = 900, PANO_AB = 2000; // canvas widths for the 2nd and 3rd size
 const sPano = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' }), sPanoC = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }), tNoPano = tex(1, 1, 'rgba8unorm', TU.TEXTURE_BINDING);
 const PANO_MIPS = 6;
 const frameBGOf = (c, c2) => device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: frameU } }, { binding: 1, resource: sunV }, { binding: 2, resource: sShadow },
-  { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }] });
+  { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap }] });
 const frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView()); let frameBG = frameBG0, panoOn = -1; // frameBG0: no panorama
 function panoSet(p) {
   panoOn = -1; const pv = PV(p); if (!PANO[pv]) return;
@@ -57,6 +58,7 @@ function panoSet(p) {
     if (P.n < 2 && canvas.width >= PANO_X) put([await get('sky_' + pv + 'x')], 2);
   })().catch((e) => { console.warn('no painted horizon: ' + e); }).finally(() => { P.busy = null; });
 }
+const pPrint = await trailPipeline(shadowLay);
 const shadowBG = device.createBindGroup({ layout: shadowBGL, entries: [{ binding: 0, resource: { buffer: frameU } }] });
 
 const VB_MESH = [
@@ -156,6 +158,12 @@ kitOf(0);
 const pSmoke = await (() => { const m = mod(SMOKE_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'smoke');
   return RP({ label: 'smoke', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })();
+const pSpray = await (() => {
+  const module = mod(SPRAY_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'spray');
+  return RP({label:'spray', layout:device.createPipelineLayout({bindGroupLayouts:[frameBGL,smokeBGL]}),
+    vertex:{module,entryPoint:'vs',buffers:trailLayout}, fragment:{module,entryPoint:'fs',targets:[{format:HDR,blend:trailBlend}]},
+    primitive:{topology:'triangle-strip'}});
+})();
 const gGate1 = mPack(gateMesh1(TRACK_HW)); // road style 1 gate
 const gGate4 = mPack(gateMesh4(TRACK_HW)), gLamp4 = mPack(lampMesh4()); // style 4: arch with hanging spikes, five lit ends
 const gGate6 = mPack(gateMesh6(TRACK_HW)), gLamp6 = mPack(lampMesh6());
@@ -286,31 +294,145 @@ function extraVisual(k, S, q, id, time, x=S[q], y=S[q+1], z=S[q+2], vx=S[q+S_V],
   return k;
 }
 
-// blast: light ball and sparks, age in s, size 1 for a mine
-function instBlast(k, x, y, z, age, size, id) {
-  const put = (px, py, pz, r, lv, hue = 0) => { if (k >= INST_MAX - 1) return; const o = k * INST_F; instF.fill(0, o, o + INST_F); instF[o] = instF[o + 5] = instF[o + 10] = r; instF[o + 12] = px; instF[o + 13] = py; instF[o + 14] = pz; instF[o + 15] = 1; instF[o + 16] = (id % 17) / 17; instF[o + 17] = hue; instF[o + 19] = lv; k++; };
-  const life = 0.55 * size, a = age / life, big = size > 1.2, H = (j, s) => (Math.imul(id * 31 + j + 1, s) >>> 8) / 16777216;
-  if (a < 1) put(x, y, z + 0.5 * size + age * 3, size * (0.4 + 1.9 * (1 - exp(-a * 4))), (1 - a) ** 1.2);
-  if (big) {
-    // wreck: flash, fire bursts, smoke
-    if (age < 0.14) put(x, y, z + 0.6, size * (0.8 + 14 * age), 1);
-    for (let j = 0; j < 7; j++) { const t0 = 0.05 + j * 0.09, t = age - t0, lf = 0.5 + 0.35 * H(j, 0x27d4eb2f); if (t < 0 || t >= lf) continue;
-      const an = H(j, 0x9e3779b1) * TAU, d = size * (0.7 + 0.9 * H(j, 0x85ebca6b)), b = t / lf;
-      put(x + cos(an) * d, y + sin(an) * d, z + 0.5 + H(j, 0x165667b1) * 1.4 + t * 2.4, size * (0.25 + 0.75 * (1 - exp(-b * 4))), (1 - b) ** 1.2); }
-    for (let j = 0; j < 6; j++) { const t = age - 0.5 - j * 0.1; if (t < 0 || t > 1.3) continue; const an = H(j + 9, 0x9e3779b1) * TAU, b = t / 1.3;
-      put(x + cos(an) * (0.5 + t), y + sin(an) * (0.5 + t), z + 1.4 + t * 3.2, size * (0.2 + 0.35 * b), 0.6 * (1 - b), 4); }
+// Soft particles use the same instance layout and depth pass as road spray.
+const pPlume = await (() => {
+  const module = mod(PLUME_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'plume');
+  return RP({label:'plume', layout:device.createPipelineLayout({bindGroupLayouts:[frameBGL,smokeBGL]}),
+    vertex:{module,entryPoint:'vs',buffers:trailLayout}, fragment:{module,entryPoint:'fs',targets:[{format:HDR,blend:trailBlend}]},
+    primitive:{topology:'triangle-strip'}});
+})();
+const plumeData = new Float32Array(4096 * trailStride);
+const plumeBuffer = device.createBuffer({size:plumeData.byteLength,usage:BU.VERTEX | BU.COPY_DST});
+let plumeCount = 0;
+function plume(x,y,z,r,opacity,heat,seed,age,dx=0,dy=0,dz=0,kind=0) {
+  if (opacity<=.003 || r<=0 || plumeCount*trailStride>=plumeData.length) return;
+  let p=plumeCount++*trailStride;
+  plumeData[p++]=x; plumeData[p++]=y; plumeData[p++]=z; plumeData[p++]=r;
+  plumeData[p++]=opacity; plumeData[p++]=heat; plumeData[p++]=seed; plumeData[p++]=age;
+  plumeData[p++]=dx; plumeData[p++]=dy; plumeData[p++]=dz; plumeData[p]=kind;
+}
+// Keep exhaust in world space after impact. A shot slot can be reused
+// while the previous exhaust is still fading, so also match launch ticks.
+const exhaustHistory=new WeakMap();
+function rocketSmoke(r,cam) {
+  const S=r.shots, now=r.tick, duration=24;
+  let h=exhaustHistory.get(r);
+  if (!h || now<h.tick) {
+    h={tick:-1,last:[],clouds:[]};
+    exhaustHistory.set(r,h);
   }
-  for (let j = 0; j < (big ? 18 : 7); j++) {
-    const h1 = (Math.imul(id * 7 + j + 1, 0x9e3779b1) >>> 8) / 16777216, h2 = (Math.imul(id * 7 + j + 1, 0x85ebca6b) >>> 8) / 16777216, t = age, sl = 0.7 + h2 * 0.6;
-    if (t >= sl) continue;
-    const an = h1 * TAU, v = (5 + h2 * 9) * size, vz = (6 + h1 * 7) * size, pz = z + 0.3 + vz * t - 12 * t * t;
-    if (pz > z) put(x + cos(an) * v * t, y + sin(an) * v * t, pz, 0.09 * min(size, 1.2) * (1 - t / sl) + 0.03, 0.95 - 0.5 * t / sl);
+  if (now>h.tick) {
+    let count=0;
+    for (const c of h.clouds) if (now-c.tick<duration) h.clouds[count++]=c;
+    h.clouds.length=count;
+    for (let m=0;m<SHOT_MAX;m++) {
+      const q=m*SHOT_N, t=S[q+S_T];
+      if (!(t>0 && S[q+S_KIND]===1)) { h.last[m]=null; continue; }
+      const vx=S[q+S_V],vy=S[q+S_V+1],vz=S[q+S_V+2], speed=hypot(vx,vy,vz)||1;
+      const back=(S[q+S_SLOT] ? .48 : .83)/speed;
+      const x=S[q]-vx*back,y=S[q+1]-vy*back,z=S[q+2]-vz*back;
+      let p=h.last[m];
+      if (!p || p.start!==now-t || now-h.tick>=duration ||
+          hypot(x-p.x,y-p.y,z-p.z)>2+speed*(now-h.tick)*SIM_DT*1.5) {
+        const dt=min(duration,t-1)*SIM_DT;
+        p={x:x-vx*dt,y:y-vy*dt,z:z-vz*dt,tick:now-dt*SIM_HZ};
+      }
+      const steps=max(1,ceil((now-p.tick)*3));
+      for (let j=1;j<=steps;j++) {
+        const f=j/steps,tick=p.tick+(now-p.tick)*f;
+        h.clouds.push({x:p.x+(x-p.x)*f,y:p.y+(y-p.y)*f,z:p.z+(z-p.z)*f,
+          tick,seed:.5+.5*sin(tick*5.2+m*71)});
+      }
+      h.last[m]={x,y,z,tick:now,start:now-t};
+    }
+    h.tick=now;
   }
-  return k;
+  for (const c of h.clouds) {
+    if (abs(c.x-cam.ex)>110 || abs(c.y-cam.ey)>110) continue;
+    const a=(now-c.tick)/duration, s=c.seed, w=a*.18;
+    plume(c.x+w*cos(17*s),c.y+w*sin(17*s),c.z+a*(.42+.24*s),
+      (.26+.86*a)*(.85+.3*s),.85*(1-a)**2,max(0,1-a*10),s,a,0,0,0,3);
+  }
+}
+function wreckFire(x,y,z,t,id) {
+  // Fixed seeds keep the lobes and ballistic arcs continuous in slow motion.
+  const hash=j=>(Math.imul((id+1)*7919+j,0x9e3779b1)>>>8)/16777216;
+  const reach=1-exp(-t*7);
+  for (let j=0;j<14;j++) {
+    const a=TAU*(j+hash(j)*.7)/14, d=reach*(3.6+hash(j*17));
+    plume(x+d*cos(a),y+d*sin(a),z+.22+t,.45+1.7*t,.49-t*.8,.34-t,hash(j),t);
+  }
+  for (let j=0;j<13;j++) {
+    const h=hash(j*13), age=t-h*.18, a=TAU*hash(j*7);
+    if (age<=0) continue;
+    const d=(1-exp(-age*5))*(.5+2.25*hash(j*23)), life=1.3+.5*h;
+    const r=(1-exp(-age*9))*(1.3+h)+age*.6;
+    plume(x+d*cos(a),y+d*sin(a),z+.55+age*(2.1+2.7*h),r,
+      .96*min(1,(life-age)*1.5),max(0,1.14-age*(1.35+.85*h)),h,age);
+  }
+  plume(x,y,z+.9+t*2,.9+reach*2.7,1-t*1.45,1.55-t*2,id*.13,t);
+  plume(x,y,z+.85,2+reach*5,1-t*5,1,0,t,0,0,0,1);
+  blastSparks(x,y,z,t,hash,54,1);
+}
+function compactFire(x,y,z,age,size,duration,id) {
+  const small=size<1, impact=size<.6, t=age/duration;
+  if (t>=1) return;
+  const hash=j=>(Math.imul((id+1)*7919+j,0x9e3779b1)>>>8)/16777216;
+  const reach=1-exp(-t*14), count=small ? 6 : 10;
+  const cooling=impact ? t*.6 : t;
+  // The lobes cool to soot before the mine or projectile slot expires.
+  for (let j=0;j<count;j++) {
+    const h=hash(j*13), a=TAU*(j+.65*h)/count;
+    const d=size*reach*(.65+1.17*hash(j*7));
+    const r=size*(.24+reach*(.68+.54*h)+.34*t);
+    plume(x+d*cos(a),y+d*sin(a),z+size*(.19+t*(.85+1.38*h)),r,
+      .93*min(1,(1-t)**2*2.7),max(0,1.14-cooling*(2.5+1.2*h)),h,t*1.6);
+  }
+  plume(x,y,z+size*(.32+t),size*(.54+reach*1.67),1-cooling*2.65,1.49-cooling*3.4,hash(31),t);
+  plume(x,y,z+.38*size,size*(1.55+reach*2.8),1-t*7,1,0,t,0,0,0,1);
+  blastSparks(x,y,z,t*1.55,hash,impact ? 7 : small ? 12 : 24,size*.52);
+}
+function blastSparks(x,y,z,t,hash,count,scale) {
+  for (let j=1;j<=count;j++) {
+    const h=hash(j*19), a=TAU*hash(j), speed=5+hash(j*37)*14;
+    const vx=speed*cos(a),vy=speed*sin(a),vz=3+h*13;
+    const ht=.55+t*(vz-12*t), fade=min(1,(.54+h*.85-t)*4,ht*3);
+    if (fade<=0) continue;
+    const len=scale*(.012+.019*hash(j*31));
+    plume(x+vx*t*scale,y+vy*t*scale,z+ht*scale,(.024+.045*hash(j*53))*sqrt(scale),fade,1,h,t,vx*len,vy*len,(vz-24*t)*len,2);
+  }
+}
+// Visual only. Count ground travel once per simulation tick, even when
+// several frames are drawn at the same tick (pause, slow motion).
+const treadTravel = new WeakMap(), TREAD_DISTANCE = 120;
+function treadDistances(race, cars) {
+  const tick = max(0, race.tick - RACE_COUNT);
+  let state = treadTravel.get(race);
+  if (!state || tick < state.tick) {
+    state = { tick, metres: new Float32Array(race.n) };
+    treadTravel.set(race, state);
+    // Replays and spectators can enter a race already in progress.
+    if (tick) for (let i = 0; i < race.n; i++) {
+      const o = i * CAR_N, lap = cars[o + C_LAPS];
+      if (lap > 0) state.metres[i] = lap > 1 ? TREAD_DISTANCE : race.track.sd[max(0, cars[o + C_TILE])];
+    }
+  }
+  if (tick > state.tick) {
+    const dt = (tick - state.tick) * SIM_DT;
+    for (let i = 0; i < race.n; i++) {
+      const o = i * CAR_N;
+      if (state.metres[i] >= TREAD_DISTANCE || !(cars[o + C_FLAGS] & 1) || cars[o + C_DEAD]) continue;
+      const speed = hypot(cars[o + C_VX], cars[o + C_VY]);
+      if (speed > .25) state.metres[i] += speed * dt;
+    }
+    state.tick = tick;
+  }
+  return state.metres;
 }
 function sceneDraw(cam, race, cars, lamps, time) {
   sceneSize();
   const tr = sceneTr, n = race.n;
+  const travel = treadDistances(race, cars);
   mat4Persp(mP, cam.fov, W / Hh, 0.5, 4000); mat4Look(mV, cam.ex, cam.ey, cam.ez, cam.tx, cam.ty, cam.tz); mat4Mul(mVP, mP, mV); mat4Inv(mIVP, mVP);
   // sun view: square around the camera target, snapped to texels
   if (SH_N) {
@@ -342,17 +464,22 @@ function sceneDraw(cam, race, cars, lamps, time) {
     instF[k * INST_F + 19] = (race.brakes ? race.brakes[i] : 0) + 2 * Math.round(15 * min(1, cars[o + C_JET] / 0.5)); // brake lamps 0/1 + 2 x booster flame in 15ths
     for (let w = 0; w < 4; w++) instF[k * INST_F + 20 + w] = cars[o + C_WEAR + w];
     instF[k * INST_F + 24] = instF[k * INST_F + 25] = instF[k * INST_F + 26] = 0; instF[k * INST_F + 27] = 1;
+    if (d.type === 4) instF[k * INST_F + 27] += sstep(0, TREAD_DISTANCE, travel[i]);
     if (gone(o)) instF.fill(0, k * INST_F, k * INST_F + 16);
   }
   for (let i = 0; i < n; i++) {
     const o = i * CAR_N, d = race.desc[i]; mat4Pose(poseM, 0, cars[o + C_PX], cars[o + C_PY], cars[o + C_PZ] - CAR_DROP, cars[o + C_QX], cars[o + C_QY], cars[o + C_QZ], cars[o + C_QW]);
+    const buildup = sstep(0, TREAD_DISTANCE, travel[i]);
     for (let w = 0; w < 4; w++, k++) {
       // Scale the mount about the contact plane, keep the suspension displacement.
       const scale = d.modelScale, width = w < 2 ? 1 : kitOf(d.type).rearWidth;
       const st = (d.steer[w] ? cars[o + C_STEER] : 0) + (d.wy[w] < 0 ? PI : 0), roll = cars[o + C_ROLL + w] * (d.wy[w] < 0 ? -1 : 1);
       const cs = cos(st), ss = sin(st), cr = cos(roll), sr = sin(roll);
       locM.set([cs * cr, ss * cr, -sr, 0, -ss * width, cs * width, 0, 0, cs * sr, ss * sr, cr, 0, d.wx[w] * scale, wheelY(d, w), wheelHeight(d, cars[o + C_SUSP + w]), 1]);
-      mat4Mul(mTmp, poseM, locM); instF.set(mTmp, k * INST_F); instF[k * INST_F + 16] = 1; instF[k * INST_F + 17] = 1; instF[k * INST_F + 18] = 1; instF[k * INST_F + 19] = 0; instPlain(k);
+      mat4Mul(mTmp, poseM, locM); instF.set(mTmp, k * INST_F);
+      // Wheel tint packs radius, half width, part tag and road buildup.
+      instF[k * INST_F + 16] = d.wheelR * scale; instF[k * INST_F + 17] = d.tyreW * scale;
+      instF[k * INST_F + 18] = -1; instF[k * INST_F + 19] = buildup; instPlain(k);
       if (gone(o)) instF.fill(0, k * INST_F, k * INST_F + 16);
     }
   }
@@ -373,6 +500,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   for (let i = 0; i < n; i++) {
     const kit = kitOf(race.desc[i].type); if (!kit.rig) continue;
     const o = i * CAR_N, d = race.desc[i], B = kit.belt, sp = B.per / B.n, L = B.loop.length;
+    const buildup = sstep(0, TREAD_DISTANCE, travel[i]);
     iRig[i] = k; instF.copyWithin(k * INST_F, i * INST_F, (i + 1) * INST_F); instPlain(k); k++;
     iBelt[i] = k;
     if (gone(o)) { instF.fill(0, k * INST_F, (k + 2 * B.n) * INST_F); k += 2 * B.n; continue; }
@@ -391,7 +519,8 @@ function sceneDraw(cam, race, cars, lamps, time) {
         const want = j * sp + ph; while (e < L - 1 && at + B.len[e] < want) { at += B.len[e]; e++; }
         const a = B.loop[e], b = B.loop[(e + 1) % L], t = (want - at) / B.len[e], tx = (b[0] - a[0]) / B.len[e] * B.out, tz = (b[1] - a[1]) / B.len[e] * B.out;
         locM.set([tx, 0, tz, 0, 0, 1, 0, 0, -tz, 0, tx, 0, a[0] + (b[0] - a[0]) * t, s * B.y, a[1] + (b[1] - a[1]) * t, 1]);
-        mat4Mul(mTmp, poseM, locM); instF.set(mTmp, k * INST_F); instF[k * INST_F + 16] = instF[k * INST_F + 17] = instF[k * INST_F + 18] = 1; instF[k * INST_F + 19] = 0; instPlain(k);
+        mat4Mul(mTmp, poseM, locM); instF.set(mTmp, k * INST_F); instF[k * INST_F + 16] = instF[k * INST_F + 17] = 1;
+        instF[k * INST_F + 18] = -2; instF[k * INST_F + 19] = buildup; instPlain(k);
       }
     }
   }
@@ -463,9 +592,15 @@ function sceneDraw(cam, race, cars, lamps, time) {
       if (S[q + S_SLOT]) instF[o + 19] = -1;
       instF[o + 16] = instF[o + 17] = instF[o + 18] = 1; k++; }
     iShot[kind] = k; }
+  plumeCount = 0;
   // mine and wreck blasts
   const iBall = k;
-  for (let m = 0; m < MINE_MAX; m++) { const q = m * MINE_N, t = M[q + M_T]; if (t < 0) k = instBlast(k, M[q + M_X], M[q + M_X + 1], M[q + M_X + 2], (-t - 1 + (race.tick ? 0.5 : 0)) * SIM_DT, M[q + M_K] === 3 ? 0.6 : 1, m + race.tick - (-t | 0)); }
+  for (let m=0;m<MINE_MAX;m++) {
+    const q=m*MINE_N, t=M[q+M_T];
+    if (t>=0) continue;
+    const small=M[q+M_K]===3;
+    compactFire(M[q+M_X],M[q+M_X+1],M[q+M_X+2],(-t-.5)*SIM_DT,small ? .6 : 1,small ? .72 : 1,m+race.tick+t);
+  }
   { const S = race.shots, glow = (x, y, z, r, lv, id, hue = 0) => { if (k >= INST_MAX - 1) return; const o = k * INST_F; instF.fill(0, o, o + INST_F); instF[o] = instF[o + 5] = instF[o + 10] = r; instF[o + 12] = x; instF[o + 13] = y; instF[o + 14] = z; instF[o + 15] = 1; instF[o + 16] = (id % 17) / 17; instF[o + 17] = hue; instF[o + 19] = lv; k++; };
     for(let i=0;i<n;i++){
       const o=i*CAR_N;
@@ -480,12 +615,11 @@ function sceneDraw(cam, race, cars, lamps, time) {
         const id = race.desc[S[q + S_OWN]].extras[S[q + S_SLOT]-1].id;
         k = extraVisual(k, S, q, id, time);
       } else if (t > 0 && S[q + S_KIND] === 1) { // rocket flame and smoke trail
-        const vl = hypot(S[q + S_V], S[q + S_V + 1], S[q + S_V + 2]) || 1, ux = S[q + S_V] / vl, uy = S[q + S_V + 1] / vl, uz = S[q + S_V + 2] / vl, x = S[q + S_X], y = S[q + S_X + 1], z = S[q + S_X + 2], ph = (time * 3 + m * 0.37) % 1;
-        // flame, then smoke cord
+        const vl = hypot(S[q + S_V], S[q + S_V + 1], S[q + S_V + 2]) || 1, ux = S[q + S_V] / vl, uy = S[q + S_V + 1] / vl, uz = S[q + S_V + 2] / vl, x = S[q + S_X], y = S[q + S_X + 1], z = S[q + S_X + 2];
+        // Nozzle flame. The wake is rendered with the soft particles.
         const fl = 0.85 + 0.15 * sin(time * 47 + m);
         glow(x - ux * 0.46, y - uy * 0.46, z - uz * 0.46, 0.085, 0.95, m, 3); glow(x - ux * 0.62, y - uy * 0.62, z - uz * 0.62, 0.07 * fl, 0.9, m); glow(x - ux * 0.8, y - uy * 0.8, z - uz * 0.8, 0.05 * fl, 0.8, m + 3); glow(x - ux * 0.96, y - uy * 0.96, z - uz * 0.96, 0.032 * fl, 0.7, m + 5);
-        for (let e = 0; e < 64; e++) { if (k >= INST_MAX - 8) break; const dq = 1.08 + (e + ph) * 0.085; if (dq > t * SIM_DT * vl) break; /* only where it has flown */ const wv = 0.007 * dq;
-          glow(x - ux * dq - uy * sin(e * 2.1 + m) * wv, y - uy * dq + ux * sin(e * 2.1 + m) * wv, z - uz * dq + dq * 0.03 + cos(e * 1.7 + m) * wv, 0.065 + dq * 0.014, max(0.3, 1 - dq * dq * 0.02), m * 7 + e, 4); } }
+      }
       else if (t > 0 && S[q + S_KIND] === 4) {
         const i=S[q+S_OWN], o=i*CAR_N, a=race.desc[i].gun.at[S[q+S_HITS]];
         cbBasis(cars,o);
@@ -529,11 +663,19 @@ function sceneDraw(cam, race, cars, lamps, time) {
         // Grow the trail ahead of Mantix's roof.
         const roof = d.type === 5, step = roof ? .32 / max(1, hypot(S[q + S_V], S[q + S_V + 1], S[q + S_V + 2])) : .012;
         for (let e = 0; e < (roof ? min(t,4) : 4); e++) glow(S[q + S_X] - S[q + S_V] * e * step, S[q + S_X + 1] - S[q + S_V + 1] * e * step, S[q + S_X + 2] - S[q + S_V + 2] * e * step, 0.2 - e * 0.04, 1 - e * 0.22, m, d.gun.col || 0); }
-      else if (t < 0) k = instBlast(k, S[q + S_X], S[q + S_X + 1], S[q + S_X + 2] - 0.4, (-t - 1) * SIM_DT, 0.45, 500 + m); } }
-  for (let i = 0; i < n; i++) { const o = i * CAR_N; if (gone(o)) k = instBlast(k, cars[o + C_PX], cars[o + C_PY], cars[o + C_PZ], RACE_RESTORE - cars[o + C_DEAD], 1.7, 1000 + i); }
+      else if (t<0) {
+        // Keep the flash centred on the hit, including airborne targets.
+        compactFire(S[q+S_X],S[q+S_X+1],S[q+S_X+2]-.16,(-t-1)*SIM_DT,.45,SHOT_GONE*SIM_DT,500+m);
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) { const o = i * CAR_N; if (gone(o)) wreckFire(cars[o + C_PX], cars[o + C_PY], cars[o + C_PZ], RACE_RESTORE - cars[o + C_DEAD], i); }
   const nMine = iMine2 - iMine, nMine2 = iMine3 - iMine2, nMine3 = iItem[0] - iMine3, nBall = k - iBall;
   Q.writeBuffer(instB, 0, instF, 0, k * INST_F);
   const e = device.createCommandEncoder();
+  if (!cam.shotsOnly) rocketSmoke(race,cam);
+  if (plumeCount) Q.writeBuffer(plumeBuffer,0,plumeData,0,plumeCount*trailStride);
+  const sprayCount = drawTrails(e,cam,race,cars);
   const drawMeshes = (p, lights) => {
     p.setVertexBuffer(1, instB);
     const part = (g, count, first) => { p.setVertexBuffer(0, g.vb); p.setIndexBuffer(g.ib, 'uint32'); p.drawIndexed(g.n, count, 0, 0, first); };
@@ -568,7 +710,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   {
     const hdrV = tHDR.createView();
     const p = e.beginRenderPass({ colorAttachments: [tMS ? { view: tMS.createView(), resolveTarget: hdrV, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] } : { view: hdrV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-      depthStencilAttachment: { view: tDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: gSmoke || gAsh ? 'store' : 'discard' } });
+      depthStencilAttachment: { view: tDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: gSmoke || gAsh || plumeCount || sprayCount ? 'store' : 'discard' } });
     p.setBindGroup(0, frameBG);
     // small near things first, then large surfaces, then sky
     p.setPipeline(pMesh); drawMeshes(p, true);
@@ -580,8 +722,11 @@ function sceneDraw(cam, race, cars, lamps, time) {
     }
     p.end();
     { const sm = gSmoke && QS.get('smoke') !== '0', ash = gAsh && roadStyle(sceneTr.planet);
-      if (!cam.shotsOnly && (sm || ash)) { const s = e.beginRenderPass({ colorAttachments: [{ view: hdrV, loadOp: 'load', storeOp: 'store' }] }); s.setBindGroup(0, frameBG); s.setBindGroup(1, smokeBG);
-        if (sm) { s.setPipeline(pSmoke); drawPlain(s, gSmoke); } if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : gAshC); } s.end(); } } // translucent, drawn last
+      if (!cam.shotsOnly && (sm || ash || plumeCount || sprayCount)) { const s = e.beginRenderPass({ colorAttachments: [{ view: hdrV, loadOp: 'load', storeOp: 'store' }] }); s.setBindGroup(0, frameBG); s.setBindGroup(1, smokeBG);
+        if (sm) { s.setPipeline(pSmoke); drawPlain(s, gSmoke); } if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : gAshC); }
+        if (sprayCount) { s.setPipeline(pSpray); s.setVertexBuffer(0,sprayBuffer); s.draw(4,sprayCount); }
+        if (plumeCount) { s.setPipeline(pPlume); s.setVertexBuffer(0,plumeBuffer); s.draw(4,plumeCount); }
+        s.end(); } } // translucent, drawn last
   }
   const post = (pipe, bgr, view, load) => { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: load ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); p.setPipeline(pipe); p.setBindGroup(0, bgr); p.draw(3); p.end(); };
   glow.forEach((g, i) => post(i ? pBloomD : pBloom0, g.down, g.v));

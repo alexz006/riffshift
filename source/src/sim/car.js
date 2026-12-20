@@ -338,6 +338,7 @@ function carStep(race, ci, btn, steerIn) {
   // Align the contact ray and ride height with the visible wheel.
   const R = d.driveR, invIw = 2 * d.invWheelMass / (R * R), reach = d.travel + d.wheelR, ux = cb02, uy = cb12, uz = cb22;
   let nf = 0;
+  const railTop = trackWallHeight(tr), tall = hint >= 0 && d.restZ + d.z0 > railTop;
   for (let w = 0; w < 4; w++) {
     const mx = d.wx[w], my = d.wy[w], mz = d.wz;
     const rx = cb00 * mx + cb01 * my + cb02 * mz, ry = cb10 * mx + cb11 * my + cb12 * mz, rz = cb20 * mx + cb21 * my + cb22 * mz;
@@ -345,7 +346,12 @@ function carStep(race, ci, btn, steerIn) {
     const touched = C[o + C_SUSP + w] < d.travel; // down last step
     let ax = C[o + C_AX + w]; const top = gear >= 0 ? d.maxRPM * TAU / 60 / (d.gears[gear] * d.gearDiff) : 0;
     if (d.lead[w] && motorT !== 0 && ax * sign(motorT) < top) ax += motorT * invIw * dt;
-    if (!trackRay(tr, px + rx, py + ry, pz + rz, -ux, -uy, -uz, reach, hint)) {
+    let down = trackRay(tr, px + rx, py + ry, pz + rz, -ux, -uy, -uz, reach, hint);
+    if (!down && tall) { // the tyre of a car higher than the rail rolls on the rail
+      let t = d.wz + d.restZ; for (let pass = 0; pass < 2; pass++) t = (pz + rz - railZ(tr, hint, px + rx - ux * t, py + ry - uy * t, railTop)) / max(uz, .5); // the ray's end, found twice
+      if (t <= reach) { down = true; TR_HIT[0] = max(t, 0); TR_HIT[1] = RAIL_N[0]; TR_HIT[2] = RAIL_N[1]; TR_HIT[3] = RAIL_N[2]; TR_HIT[4] = hint; }
+    }
+    if (!down) {
       const b = brakeT * invIw * dt; ax = ax > 0 ? max(0, ax - b) : min(0, ax + b);
       if (d.lead[w] && gear >= 0) ax = clamp(ax, -top, top);
       C[o + C_AX + w] = ax; C[o + C_SUSP + w] = d.travel; C[o + C_SLIP + w] = 0; continue;
@@ -395,15 +401,46 @@ function carStep(race, ci, btn, steerIn) {
 
   // keep the body's lower corners above the road, no friction
   let knock = 0;
-  for (let k = 0; k < 10; k++) { // corners, then the floor's sides at the middle and the quarters
-    const bx = k < 4 ? (k < 2 ? d.hx : -d.hx) : [0, -0.5, 0.5][(k - 4) >> 1] * d.hx, by = k & 1 ? -d.hy : d.hy, bz = d.z0;
+  const floorN = hint >= 0 && (tr.isl[hint] > 0 || tr.isl[(hint + 1) % tr.n] > 0) ? 20 : 10;
+  for (let k = 0; k < floorN; k++) { // corners, then the floor's sides at the middle and the quarters
+    let bx = k < 4 ? (k < 2 ? d.hx : -d.hx) : [0, -0.5, 0.5][(k - 4) >> 1] * d.hx, by = k & 1 ? -d.hy : d.hy; const bz = d.z0;
+    if (k > 9) { // the floor above each edge of an island's deck
+      bx = ((k - 10) % 5 - 2) * .5 * d.hx;
+      const x = px + cb00 * bx + cb02 * bz, y = py + cb10 * bx + cb12 * bz; by = 0;
+      for (let pass = 0; pass < 2; pass++) { // again with the width beside the point found
+        const half = islandHalf(tr, hint, x + cb01 * by, y + cb11 * by) - ISLE_STEP, turn = cb11 * tr.dx[ISLE_AT] - cb01 * tr.dy[ISLE_AT];
+        by = half < 0 || abs(turn) < .2 ? 99 : ((k < 15 ? half : -half) - trackSide(tr, ISLE_AT, x, y)) / turn; if (abs(by) >= d.hy) break;
+      }
+      if (abs(by) >= d.hy) continue;
+    }
     const rx = cb00 * bx + cb01 * by + cb02 * bz, ry = cb10 * bx + cb11 * by + cb12 * bz, rz = cb20 * bx + cb21 * by + cb22 * bz;
     if (!trackRay(tr, px + rx, py + ry, pz + rz + 2, 0, 0, -1, 2, hint)) continue;
     const depth = 2 - TR_HIT[0], nx = TR_HIT[1], ny = TR_HIT[2], nz = TR_HIT[3];
+    if (k > 9) { // slide the car off the edge so it does not hang on its floor
+      const sg = k < 15 ? 1 : -1, ox = -tr.dy[ISLE_AT] * sg, oy = tr.dx[ISLE_AT] * sg;
+      const slide = ISLE_SLIDE - cbVx * ox - cbVy * oy;
+      if (slide > 0 && tr.isl[(ISLE_AT + tr.n - 1) % tr.n] && tr.isl[(ISLE_AT + 2) % tr.n]) { const J = slide / cbEff(0, 0, 0, ox, oy, 0); cbPush(ox * J, oy * J, 0, 0, 0, 0); }
+    }
     const vn = (cbVx + cbWy * rz - cbWz * ry) * nx + (cbVy + cbWz * rx - cbWx * rz) * ny + (cbVz + cbWx * ry - cbWy * rx) * nz;
     const need = min(depth * 0.2 / dt, 3) - vn; if (need <= 0) continue;
     const J = need / cbEff(rx, ry, rz, nx, ny, nz); cbPush(nx * J, ny * J, nz * J, rx, ry, rz);
     nf |= 4; knock = max(knock, -vn);
+  }
+  if (tall) for (let k = 0; k < 20; k++) { // the floor rests on the top of a rail it is over, sampled across and along
+    const s = k < 10 ? 0 : 1, across = k % 10 < 5, part = (k % 5 - 2) * .5, bz = d.z0, q = tr.quad;
+    for (let t = hint - 1; t <= hint + 1; t++) {
+      const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if (tr.gap[i] >> s & 1) continue;
+      const ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey), ox = (s ? ey : -ey) / el, oy = (s ? -ex : ex) / el;
+      const turn = across ? cb01 * ox + cb11 * oy : cb00 * ox + cb10 * oy; if (abs(turn) < .2) continue;
+      let bx = across ? part * d.hx : 0, by = across ? 0 : part * d.hy;
+      const move = (RAIL_IN - (px + cb00 * bx + cb01 * by + cb02 * bz - q[A]) * ox - (py + cb10 * bx + cb11 * by + cb12 * bz - q[A + 1]) * oy) / turn;
+      if (across) by = move; else bx = move; if (abs(by) >= d.hy || abs(bx) >= d.hx) continue;
+      const rx = cb00 * bx + cb01 * by + cb02 * bz, ry = cb10 * bx + cb11 * by + cb12 * bz, rz = cb20 * bx + cb21 * by + cb22 * bz;
+      const u = ((px + rx - q[A]) * ex + (py + ry - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (u < 0 || u >= 1 || u < tr.cut[cu] || u > tr.cut[cu + 1]) continue;
+      const depth = q[A + 2] + (q[B + 2] - q[A + 2]) * u + railTop - pz - rz; if (depth <= 0 || depth > RAIL_SINK) break;
+      const vn = cbVz + cbWx * ry - cbWy * rx, need = min(depth * 0.2 / dt, 3) - vn; if (need <= 0) break;
+      const J = need / cbEff(rx, ry, rz, 0, 0, 1); cbPush(0, 0, J, rx, ry, rz); nf |= 4; knock = max(knock, -vn); break;
+    }
   }
 
   // drop yaw spin (rrr3d angDamping), or with lost grip set it once (rrr3d LockClutch)
@@ -434,20 +471,52 @@ const WALL_LEVER = 0.3, WALL_TURN = 3 * D2R; // knock lever share, nose turn at 
 const WALL_FAST = 16, WALL_HARD = 8, WALL_HURT = 5, WALL_MU = 0.5, WALL_GRIND = 0.08, WALL_DENT = 0.03, WALL_SCRAPE = 0.012;
 // lose grip briefly and spin once (rrr3d GameCar::LockClutch)
 function carClutch(race, ci, strength, time = 0.38) { const C = race.cars, o = ci * CAR_N; if (race.desc[ci].clutchImmunity || C[o + C_CLUTCH] > 0) return; C[o + C_CLUTCH] = time; C[o + C_SPIN] = race.desc[ci].skidOnly ? 0 : strength; }
+// island half width beside a point, 0 outside its length; the tile goes to ISLE_AT
+let ISLE_AT = 0;
+function islandHalf(tr, hint, x, y) {
+  for (let t = hint - 1; t <= hint + 1; t++) {
+    const n = tr.n, i = ((t % n) + n) % n; if (!tr.islandDeck[i]) continue;
+    const a = ((x - tr.px[i]) * tr.dx[i] + (y - tr.py[i]) * tr.dy[i]) / tr.dl[i];
+    if (a >= 0 && a < 1) { ISLE_AT = i; return mix(tr.isl[i], tr.isl[(i + 1) % n], a); }
+  }
+  return 0;
+}
+const ISLE_SLIDE = 1.5; // sideways speed given to a floor resting on a deck edge
+const ISLE_STEP = 0.3, ISLE_DEEP = 1.5, ISLE_LIFT = 0.25; // floor height that counts as on the deck, deepest side contact, rise of a floor already carried by the deck
+const RAIL_FACE = 0.05, RAIL_IN = 0.24, RAIL_OUT = 0.97, RAIL_SINK = 0.3; // for a floor higher than the rail: depth where the face is met, the top's near and far edge beyond the road edge, deepest rest on the top
+// height of the rail under a point beyond the road edge, -Infinity off the rail; its normal goes to RAIL_N
+const RAIL_N = [0, 0, 1];
+function railZ(tr, hint, x, y, high) {
+  const q = tr.quad;
+  for (let t = hint - 3; t <= hint + 3; t++) for (let s = 0; s < 2; s++) {
+    const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if (tr.gap[i] >> s & 1) continue;
+    const ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey), over = ((x - q[A]) * (s ? ey : -ey) + (y - q[A + 1]) * (s ? -ex : ex)) / el; if (over <= 0 || over >= RAIL_OUT) continue;
+    const u = ((x - q[A]) * ex + (y - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (u < 0 || u >= 1 || u < tr.cut[cu] || u > tr.cut[cu + 1]) continue;
+    const lean = over < RAIL_IN ? high / RAIL_IN : 0, nl = hypot(lean, 1); RAIL_N[0] = (s ? -ey : ey) / el * lean / nl; RAIL_N[1] = (s ? ex : -ex) / el * lean / nl; RAIL_N[2] = 1 / nl;
+    return q[A + 2] + (q[B + 2] - q[A + 2]) * u + high * min(1, over / RAIL_IN);
+  }
+  return -Infinity;
+}
 function carWalls(race, ci, hint, driving, steer) {
   const C = race.cars, o = ci * CAR_N, d = race.desc[ci], tr = race.track, n = tr.n, q = tr.quad;
+  const wallHeight = trackWallHeight(tr);
+  // After the centre leaves the road, ignore only the back face of
+  // the rail it cleared. A falling corner must not pull the car back.
+  const offRoad = C[o + C_TILE] < 0, tall = d.restZ + d.z0 > wallHeight;
+  // speed into the rail at which a tyre mounts it (a wheel striking a step without bounce), for a floor higher than the rail
+  const climb = !tall ? 0 : d.wheelR > wallHeight ? sqrt(2 * G_ACC * wallHeight) * d.wheelR / (d.wheelR - wallHeight) : Infinity, tyreZ = C[o + C_PZ] + d.wz - d.travel - d.wheelR;
   let hit = false, worst = 0;
   for (let pass = 0; pass < 2; pass++) {
     let best = 0, bnx = 0, bny = 0, brx = 0, bry = 0;
     const px = C[o + C_PX], py = C[o + C_PY], pz = C[o + C_PZ];
     // outline: front, back, half width, corner cuts along and across
     const O = d.out, oxF = O[0], oxR = O[1], oy = O[2];
-    // Islands as driveable surfaces sampled by the wheels and floor.
-    for (let k = 0; k < 8; k++) {
-      const cut = k & 4, bx = (k & 2 ? oxR : oxF) + (cut ? (k & 2 ? O[3] : -O[3]) : 0), by = (k & 1 ? -1 : 1) * (oy - (cut ? 0 : O[4]));
+    // Use the full corners too for island walls. Wheels and floor sample the ramps and deck.
+    for (let k = 0; k < 12; k++) {
+      const cut = k & 4, bx = (k & 2 ? oxR : oxF) + (cut ? (k & 2 ? O[3] : -O[3]) : 0), by = (k & 1 ? -1 : 1) * (oy - (cut || k > 7 ? 0 : O[4]));
       const rx = cb00 * bx + cb01 * by + cb02 * d.z0, ry = cb10 * bx + cb11 * by + cb12 * d.z0, cz = pz + cb20 * bx + cb21 * by + cb22 * d.z0;
       const x = px + rx, y = py + ry;
-      for (let t = hint - 3; t <= hint + 3; t++) {
+      if (k < 8) for (let t = hint - 3; t <= hint + 3; t++) {
         const i = ((t % n) + n) % n, e = i * 12;
         if ((x - tr.px[i]) * tr.mx[i] + (y - tr.py[i]) * tr.my[i] < 0) continue;
         const j = (i + 1) % n; if ((x - tr.px[j]) * tr.mx[j] + (y - tr.py[j]) * tr.my[j] >= 0) continue;
@@ -457,24 +526,39 @@ function carWalls(race, ci, hint, driving, steer) {
           const A = e + (s ? 3 : 0), B = e + (s ? 6 : 9), ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey);
           const nx = (s ? -ey : ey) / el, ny = (s ? ex : -ex) / el, out = -((x - q[A]) * nx + (y - q[A + 1]) * ny);
           if (out <= 0 || out > 4) continue;
+          if (offRoad && (px - q[A]) * nx + (py - q[A + 1]) * ny < 0) continue;
           const uu = ((x - q[A]) * ex + (y - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (uu < tr.cut[cu] || uu > tr.cut[cu + 1]) continue; // wall cut
-          const u = clamp(uu, 0, 1), top = q[A + 2] + (q[B + 2] - q[A + 2]) * u + TRACK_WALL;
-          if (cz > top) continue; // it flew over
+          const u = clamp(uu, 0, 1), top = q[A + 2] + (q[B + 2] - q[A + 2]) * u + wallHeight;
+          const into = -(C[o + C_VX] * nx + C[o + C_VY] * ny);
+          if (tall ? out > RAIL_FACE + max(0, into) / SIM_HZ || into >= climb || tyreZ > top : cz > top) continue; // it flew over, or its tyres mount the rail
           if (out > best) { best = out; bnx = nx; bny = ny; brx = rx; bry = ry; }
         }
       }
+      // island sides stop the body like a wall, as high as the deck at that place
+      for (let t = hint - 3; t <= hint + 3; t++) {
+        const i = ((t % n) + n) % n, j = (i + 1) % n; if (!tr.islandDeck?.[i]) continue;
+        const len = tr.dl[i], a = (x - tr.px[i]) * tr.dx[i] + (y - tr.py[i]) * tr.dy[i]; if (a < 0 || a >= len) continue;
+        const grow = (tr.isl[j] - tr.isl[i]) / len, nl = hypot(1, grow), sd = trackSide(tr, i, x, y), sc = trackSide(tr, i, px, py);
+        const sg = abs(sc) > .3 ? sign(sc) : sd < 0 ? -1 : 1, out = (mix(tr.isl[i], tr.isl[j], a / len) - sg * sd) / nl; if (out <= 0 || out > ISLE_DEEP) continue;
+        const rise = min(1, tr.isl[(i + n - 1) % n] ? 1 : (a - ISLE_CORNER) / ISLE_RUN, tr.isl[(j + 1) % n] ? 1 : (len - a - ISLE_CORNER) / ISLE_RUN);
+        if (cz > trackZ(tr, i, a / len) + min(TRACK_WALL * rise - ISLE_STEP, d.restZ + d.z0 + ISLE_LIFT)) continue;
+        if (out > best) { best = out; bnx = (-tr.dx[i] * grow - tr.dy[i] * sg) / nl; bny = (-tr.dy[i] * grow + tr.dx[i] * sg) / nl; brx = rx; bry = ry; }
+      }
     }
+
     // inner wall corners against the body outline
     for (let t = hint - 3; t <= hint + 3; t++) {
       const i = ((t % n) + n) % n, e = i * 12, ep = ((i + n - 1) % n) * 12;
       for (let s = 0; s < 2; s++) {
         const A = e + (s ? 3 : 0), Ap = ep + (s ? 3 : 0), B = e + (s ? 6 : 9), cr = (q[A] - q[Ap]) * (q[B + 1] - q[A + 1]) - (q[A + 1] - q[Ap + 1]) * (q[B] - q[A]);
         if ((s ? -cr : cr) < 0.02 || (tr.gap[i] | tr.gap[(i + n - 1) % n]) >> s & 1) continue;        const dx = q[A] - px, dy = q[A + 1] - py, lx = dx * cb00 + dy * cb10, ly = dx * cb01 + dy * cb11;
-        if (lx >= oxF || lx <= oxR || abs(ly) >= oy || pz + cb22 * d.z0 > q[A + 2] + TRACK_WALL) continue;
+        if (lx >= oxF || lx <= oxR || abs(ly) >= oy || (tall ? tyreZ : pz + cb22 * d.z0) > q[A + 2] + wallHeight) continue;
         if ((oxF - lx) / O[3] + (oy - abs(ly)) / O[4] < 1 || (lx - oxR) / O[3] + (oy - abs(ly)) / O[4] < 1) continue; // in a cut corner
         // push out along the corner's mean wall normal
         const e0x = q[A] - q[Ap], e0y = q[A + 1] - q[Ap + 1], l0 = hypot(e0x, e0y) || 1, e1x = q[B] - q[A], e1y = q[B + 1] - q[A + 1], l1 = hypot(e1x, e1y) || 1, sg = s ? -1 : 1;
         let wnx = sg * (e0y / l0 + e1y / l1), wny = -sg * (e0x / l0 + e1x / l1); const wl = hypot(wnx, wny) || 1; wnx /= wl; wny /= wl;
+        if (offRoad && dx * wnx + dy * wny > 0) continue;
+        if (tall && -(C[o + C_VX] * wnx + C[o + C_VY] * wny) >= climb) continue;
         const nlx = wnx * cb00 + wny * cb10, nly = wnx * cb01 + wny * cb11;
         const tx = nlx > 1e-6 ? (lx - oxR) / nlx : nlx < -1e-6 ? (oxF - lx) / -nlx : 99, ty = nly > 1e-6 ? (ly + oy) / nly : nly < -1e-6 ? (oy - ly) / -nly : 99, dep = min(tx, ty, 0.3);
         if (dep <= best) continue;

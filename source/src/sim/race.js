@@ -552,7 +552,7 @@ function shotsStep(race) {
       const x = S[q + S_X], y = S[q + S_X + 1], z = S[q + S_X + 2]; let h = S[q + S_H], on = false;
       for (let k = 0; k < 5 && !on; k++) { const i = (h + k) % n, j = (i + 1) % n; if ((x - tr.px[i]) * tr.mx[i] + (y - tr.py[i]) * tr.my[i] >= 0 && (x - tr.px[j]) * tr.mx[j] + (y - tr.py[j]) * tr.my[j] < 0) { h = i; on = true; } }
       if (on) { S[q + S_H] = h; const j = (h + 1) % n, c = trackCoord(tr, h, x, y), sd = trackSide(tr, h, x, y), w = mix(tr.w[h], tr.w[j], c), zr = trackZ(tr, h, c);
-        if (abs(sd) > w && z < zr + TRACK_WALL + 0.6 && !(tr.gap[h] >> (sd > 0 ? 0 : 1) & 1)) burst = true;
+        if (abs(sd) > w && z < zr + trackWallHeight(tr) + 0.6 && !(tr.gap[h] >> (sd > 0 ? 0 : 1) & 1)) burst = true;
         else if (trackRay(tr, x, y, z + 3, 0, 0, -1, 9, h)) { const zg = z + 3 - TR_HIT[0]; if (z < zg + 0.05) burst = true; else if (S[q + S_KIND] === 2 && (S[q + S_V + 2] > 1 || z > zg + SHOT_UP + 0.2)) S[q + S_V + 2] -= LOB_G * SIM_DT; /* lobbed orb in the air */ else if (!closing) { S[q + S_X + 2] += clamp(zg + SHOT_UP - z, -0.2, 0.2); S[q + S_V + 2] *= 0.9; } } }
     }
     S[q + S_T] = burst ? -1 : t + 1;

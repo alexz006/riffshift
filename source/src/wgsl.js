@@ -24,6 +24,22 @@ struct Frame {
 @group(0) @binding(4) var paS: sampler;
 @group(0) @binding(5) var paT2: texture_2d<f32>;
 @group(0) @binding(6) var paC: sampler;
+@group(0) @binding(7) var prints: texture_2d<f32>;
+fn printUV(p: vec2f) -> vec2f {
+  // Bias the map into view and snap to whole texels so old prints stay still.
+  let ahead = vec2f(F.vp[0].w,F.vp[1].w);
+  let centre = round((F.eye.xy + 16.*ahead)*16.)/16.;
+  return (p - centre) / 64. + .5;
+}
+fn imprint(p: vec3f) -> f32 {
+  let uv = printUV(p.xy);
+  let edge = max(abs(uv.x-.5),abs(uv.y-.5));
+  if (edge >= .5) { return 0.; }
+  // Premultiplied height keeps the prints off a bridge above the contact.
+  let m = textureSampleLevel(prints,paC,uv,0.);
+  let dz = abs(p.z - m.g / max(.001,m.a));
+  return m.r * (1.-smoothstep(.42,.85,dz)) * (1.-smoothstep(.2,.495,edge));
+}
 const PI = 3.14159265;
 fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.x, p.y, p.x) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn vnoise(p: vec2f) -> f32 {
@@ -207,8 +223,65 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   return vec4f(haze(c, i.wp), 1.);
 }`;
 
+// Rasterize short strips in world space, independently of road tessellation.
+const PRINT_WGSL = FRAME_WGSL + /*wgsl*/`
+struct Strip { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) data: vec3f };
+@vertex fn vs(@builtin(vertex_index) id: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) info: vec4f) -> Strip {
+  let t = f32(id >> 1u);
+  let side = f32(id & 1u)*2.-1.;
+  let axis = b.xy-a.xy;
+  let len = max(.001,length(axis));
+  let p = mix(a.xyz,b.xyz,t);
+  let xy = p.xy + (vec2f(-axis.y,axis.x)*a.w*side + axis*(t-.5)*.064)/len;
+  let clip = (printUV(xy)-.5)*vec2f(2.,-2.);
+  return Strip(vec4f(clip,0.,1.),vec2f(side,b.w+(t-1.)*len),vec3f(info.xy,p.z));
+}
+@fragment fn fs(i: Strip) -> @location(0) vec4f {
+  let x = abs(i.uv.x);
+  let belt = i.data.x > .5;
+  let phase = i.uv.y * select(4.5,6.,belt) + select(x*.52,0.,belt);
+  let lug = smoothstep(.1,.32,abs(fract(phase)-.5));
+  let groove = select(smoothstep(.04,.18,x),1.,belt);
+  let ink = (.24 + .62*lug*groove + .14*smoothstep(.68,.86,x)) * (1.-smoothstep(.79,1.,x));
+  return vec4f(1.,i.data.z,0.,ink*i.data.y);
+}`;
+
+// The road and the airborne spray sample the same deposits.
+const LOOSE_WGSL = /*wgsl*/`
+fn shoulderDust(p: vec2f,x: f32,hw: f32) -> f32 {
+  return smoothstep(hw * .55, hw, abs(x) + fbm(p * .15) * 3. - 1.5);
+}
+fn snowCover(p: vec2f,x: f32,hw: f32) -> f32 {
+  let wq = vec2f(p.x * .9 + p.y * .43, p.y * .9 - p.x * .43); let drift = smoothstep(.56, .74, fbm(vec2f(wq.x * .05, wq.y * .5) + 60.));
+
+  return max(shoulderDust(p,x,hw),drift*.8);
+}
+fn greenHeap(p: vec2f,x: f32,s: f32,hw: f32) -> f32 {
+  let zone = smoothstep(.56, .68, fbm(vec2f(s * .022, 3. + sign(x) * 5.)));
+  return smoothstep(.5, .6, smoothstep(hw - 3.2, hw - .4, abs(x) + (fbm(vec2f(s * .3, x * .25) + 21.) - .5) * 2.6) * zone + (vnoise(p * 3.3) - .5) * .12);
+}
+fn roadWear(x: f32,s: f32,hw: f32) -> f32 {
+  return exp(-pow((abs(x) - hw * .34) / (hw * .2), 2.)) * (.45 + .55 * fbm(vec2f(x * .6, s * .04)));
+}
+fn sandCover(p: vec2f,x: f32,s: f32,hw: f32,wear: f32,fine: f32,pm: f32,crossing: f32) -> vec3f {
+  let eg = smoothstep(hw - 3.6, hw - .3, abs(x));
+  /* sand: tongues from the edges, thin drifts across */
+  let sf = fbm(vec2f(x * .3 + 3., s * .055)) * .65 + vnoise(p * .13 + 7.) * .35 + eg * .5 - wear * .3;
+  let tongue = smoothstep(.36, .5, sf + (vnoise(p * 5.) - .5) * .1 * fine) * (1. - crossing * .5);
+  /* scattered grains round the sand's edge, thin streaks across */
+  let speck = smoothstep(.62, .8, vnoise(p * 23.) + (sf - .36) * 3.2) * smoothstep(.2, .36, sf) * (1. - smoothstep(.02, .08, pm));
+  let drift = max(smoothstep(.6, .82, vnoise(vec2f(x * .2 + s * .06, s * .8))) * .32 * (1. - wear) * fine, speck * .8);
+  return vec3f(sf,tongue,drift);
+}
+fn ashCover(p: vec2f,x: f32,s: f32,hw: f32,wear: f32,fine: f32,crossing: f32) -> vec2f {
+  let eg = smoothstep(hw - 3.4, hw - .4, abs(x));
+  let ash = smoothstep(.56, .74, fbm(vec2f(x * .42 + 3., s * .055)) + (vnoise(p * 5.) - .5) * .12 * fine + eg * .3 - wear * .3) * (1. - crossing * .5);
+  let streak = smoothstep(.62, .8, vnoise(vec2f(x * 3., s * .12))) * .35 * (1. - wear) * fine;
+  return vec2f(ash,streak);
+}`;
+
 // ---- road
-const ROAD_WGSL = FRAME_WGSL + /*wgsl*/`
+const ROAD_WGSL = FRAME_WGSL + LOOSE_WGSL + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f };
 /* uvk: across -1..1, m from start, curvature. wm: half width, 1 at crossings */
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f) -> VO { return VO(F.vp * vec4f(p, 1.), p, n, uvk, wm); }
@@ -245,8 +318,9 @@ fn roadCinder(i: VO) -> vec4f {
   var rough = mix(.5, .72, r2) + crust * .2;
   alb *= 1. - .3 * exp(-pow(abs(x) / (hw * .42), 2.) * 2.) * (.6 + .4 * fbm(vec2f(x * .5, s * .03)));
   alb *= 1. - .8 * joint; alb *= .9 + .2 * smoothstep(0., .18, hx.x);
-  let dust = smoothstep(hw * .55, hw, abs(x) + fbm(p * .15) * 3. - 1.5) * (1. - i.wm.y);
+  let dust = shoulderDust(p,x,hw) * (1. - i.wm.y);
   alb = mix(alb, vec3f(.30, .17, .10) * (.8 + .4 * grain), dust * .5); rough = mix(rough, .95, dust * .8);
+  alb *= 1. - .76 * dust * imprint(i.wp);
   var glow = joint * smoothstep(.66, .8, fbm(p * .045 + 31.)) * (1. - dust) * .8;
   /* centre studs every 6 m */
   let ds = (fract(s / 6.) - .5) * 6.; let gem = abs(x) / .17 + abs(ds) / .55;
@@ -315,12 +389,13 @@ fn roadBrine(i: VO) -> vec4f {
   alb = mix(alb, vec3f(.34, .44, .5), under);
   alb = mix(alb, vec3f(.62, .7, .74), max(big, fine));
   let frost = smoothstep(.5, .76, fbm(p * .25 + 7.)); alb = mix(alb, vec3f(.44, .5, .54) * (.85 + .3 * grain), frost * .55);
-  /* snow streaks */
-  let wq = vec2f(p.x * .9 + p.y * .43, p.y * .9 - p.x * .43); let drift = smoothstep(.56, .74, fbm(vec2f(wq.x * .05, wq.y * .5) + 60.));
   var rough = mix(.08, .22, deep * 0. + grain * .5) + frost * .5 + max(big, fine) * .5;
   alb *= 1. - .15 * exp(-pow(abs(x) / (hw * .42), 2.) * 2.) * (.6 + .4 * fbm(vec2f(x * .5, s * .03)));
-  let dust = max(smoothstep(hw * .55, hw, abs(x) + fbm(p * .15) * 3. - 1.5), drift * .8) * (1. - i.wm.y);
+  // Reveal the blue ice beneath compacted snow, retaining the local cracks.
+  let iceBelow = mix(alb, vec3f(.065,.17,.24), .56);
+  let dust = snowCover(p,x,hw) * (1. - i.wm.y);
   alb = mix(alb, vec3f(.6, .64, .68) * (.9 + .2 * grain), dust * .85); rough = mix(rough, .95, dust);
+  alb = mix(alb, iceBelow, dust * imprint(i.wp));
   var glow = big * smoothstep(.6, .76, fbm(p * .045 + 31.)) * (1. - dust) * .7;
   let ds = (fract(s / 6.) - .5) * 6.; let gem = abs(x) / .17 + abs(ds) / .55;
   let stud = (1. - smoothstep(1. - 3. * px, 1. + 3. * px, gem)) * (1. - i.wm.y);
@@ -388,9 +463,10 @@ fn roadVerdi(i: VO) -> vec4f {
   /* green streaks off seams */
   alb = mix(alb, vec3f(.16, .36, .28), smoothstep(.55, .9, vnoise(vec2f(x * 7., s * .35))) * (1. - smoothstep(.0, .6, 1.8 - abs(fu) + step(0., -fu) * 9.)) * .35 * (1. - wear));
   /* patina heaps by barriers */
-  let zone = smoothstep(.56, .68, fbm(vec2f(s * .022, 3. + sign(x) * 5.)));
-  let heap = smoothstep(.5, .6, smoothstep(hw - 3.2, hw - .4, abs(x) + (fbm(vec2f(s * .3, x * .25) + 21.) - .5) * 2.6) * zone + (vnoise(p * 3.3) - .5) * .12) * (1. - i.wm.y);
+  let heap = greenHeap(p,x,s,hw) * (1. - i.wm.y);
+
   alb = mix(alb, mix(vec3f(.08, .15, .11), vec3f(.19, .12, .065), vnoise(p * 1.9 + 4.)) * (.55 + .9 * grain), heap * .9); rough = mix(rough, .97, heap); metal *= 1. - heap;
+  alb *= 1. - .78 * heap * imprint(i.wp);
   var glow = joint * smoothstep(.7, .82, fbm(p * .05 + 31.)) * .5;
   /* centre lenses every 6 m */
   let ds = (fract(s / 6.) - .5) * 6.; let gd = length(vec2f(x, ds));
@@ -449,14 +525,10 @@ fn roadOchre(i: VO) -> vec4f {
   let ed = (sqrt(d2) - sqrt(d1)) * 2.1;
   let rr = colh(cid + 3.1); let r1 = rr.x; let r2 = rr.y;
   let jw = .05 + pm; let joint = (1. - smoothstep(jw * .4, jw, ed)) * min(1., .2 / jw);
-  let wear = exp(-pow((abs(x) - hw * .34) / (hw * .2), 2.)) * (.45 + .55 * fbm(vec2f(x * .6, s * .04)));
-  let eg = smoothstep(hw - 3.6, hw - .3, abs(x));
-  /* sand: tongues from the edges, thin drifts across */
-  let sf = fbm(vec2f(x * .3 + 3., s * .055)) * .65 + vnoise(p * .13 + 7.) * .35 + eg * .5 - wear * .3;
-  let tongue = smoothstep(.36, .5, sf + (vnoise(p * 5.) - .5) * .1 * fine) * (1. - i.wm.y * .5);
-  /* scattered grains round the sand's edge, thin streaks across */
-  let speck = smoothstep(.62, .8, vnoise(p * 23.) + (sf - .36) * 3.2) * smoothstep(.2, .36, sf) * (1. - smoothstep(.02, .08, pm));
-  let drift = max(smoothstep(.6, .82, vnoise(vec2f(x * .2 + s * .06, s * .8))) * .32 * (1. - wear) * fine, speck * .8);
+  let wear = roadWear(x,s,hw);
+  let sand = sandCover(p,x,s,hw,wear,fine,pm,i.wm.y);
+  let sf = sand.x; let tongue = sand.y; let drift = sand.z;
+
   /* ripples across the wind */
   let ru = (p.x * .8 + p.y * .6 + 3.4 * vnoise(p * .17) + 1.2 * vnoise(p * .6 + 9.)) * 6.5; let rf = 1. - smoothstep(.03, .14, pm); let rip = sin(ru) * rf * smoothstep(.2, .65, vnoise(p * .23 + 3.));
   var alb = mix(vec3f(.085, .04, .026), vec3f(.15, .075, .045), r1) * (.8 + .4 * grain);
@@ -468,6 +540,7 @@ fn roadOchre(i: VO) -> vec4f {
   /* shade under the sand's rim */
   alb *= 1. - .3 * smoothstep(.26, .36, sf) * (1. - tongue);
   alb = mix(alb, sandc, cover); rough = mix(rough, .92, cover);
+  alb *= 1. - .78 * max(tongue,drift) * imprint(i.wp);
   /* centre lights every 6 m */
   let ds = (fract(s / 6.) - .5) * 6.; let gd = length(vec2f(x, ds));
   let lens = (1. - smoothstep(.13 - 2. * pm, .13 + 2. * pm, gd)) * (1. - i.wm.y) * (1. - tongue);
@@ -518,16 +591,17 @@ fn roadAsh(i: VO) -> vec4f {
   let ed = (sqrt(d2) - sqrt(d1)) * 1.5;
   let rr = colh(cid + 3.1); let r1 = rr.x; let r2 = rr.y;
   let jw = .035 + pm; let joint = (1. - smoothstep(jw * .4, jw, ed)) * min(1., .16 / jw);
-  let wear = exp(-pow((abs(x) - hw * .34) / (hw * .2), 2.)) * (.45 + .55 * fbm(vec2f(x * .6, s * .04)));
-  let eg = smoothstep(hw - 3.4, hw - .4, abs(x));
-  let ash = smoothstep(.56, .74, fbm(vec2f(x * .42 + 3., s * .055)) + (vnoise(p * 5.) - .5) * .12 * fine + eg * .3 - wear * .3) * (1. - i.wm.y * .5);
-  let streak = smoothstep(.62, .8, vnoise(vec2f(x * 3., s * .12))) * .35 * (1. - wear) * fine;
+  let wear = roadWear(x,s,hw);
+  let ashLayer = ashCover(p,x,s,hw,wear,fine,i.wm.y);
+  let ash = ashLayer.x; let streak = ashLayer.y;
+
   var alb = mix(vec3f(.02, .022, .036), vec3f(.05, .055, .085), r1) * (.8 + .4 * grain);
   alb *= 1. + .25 * sin(sqrt(d1) * 38. + r2 * 20.) * fine * smoothstep(.2, .6, r2);
   alb = mix(alb, vec3f(.07, .075, .11), wear * .4);
   var rough = mix(.42, .58, r2) + wear * .12;
   let cover = max(max(joint * .9, ash * .92), streak);
   alb = mix(alb, mix(vec3f(.07, .08, .12), vec3f(.12, .13, .19), vnoise(p * 2.3 + 4.)) * (.85 + .3 * grain), cover); rough = mix(rough, .7, cover);
+  alb *= 1. - .82 * max(ash,streak) * imprint(i.wp);
   /* centre lights every 6 m */
   let ds = (fract(s / 6.) - .5) * 6.; let gd = length(vec2f(x, ds));
   let lens = (1. - smoothstep(.13 - 2. * pm, .13 + 2. * pm, gd)) * (1. - i.wm.y);
@@ -914,7 +988,7 @@ fn wallAsh(i: VO) -> vec4f {
   alb = mix(alb, vec3f(.09, .06, .11) * (.8 + .4 * g), max(cap * .55 * n3(w * .3 + 2.), glass));
   alb *= 1. + .25 * bone;
   /* inner side lenses every 1.2 m: dim embers, chasing light on bends */
-  let pd = length(vec2f((fract(s / 1.2) - .5) * 1.2, h - .6));
+  let pd = length(vec2f((fract(s / 1.2) - .5) * 1.2, h - ${.6 * wallScale(4)}));
   let lens = (1. - smoothstep(.13 - fw, .13 + fw, pd)) * inner * step(0., h);
   alb = mix(alb, vec3f(.02, .01, .02), lens);
   let bend = smoothstep(.006, .012, i.uvk.z);
@@ -986,6 +1060,110 @@ fn wallForge(i: VO) -> vec4f {
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, .8, 0., sh, mix(.55, 1., smoothstep(0., .6, h)));
   return vec4f(haze(c, i.wp), 1.);
+}`;
+
+const PLUME_WGSL = FRAME_WGSL + /*wgsl*/`
+@group(1) @binding(0) var dpT: DEPTH_T;
+struct Cloud { @builtin(position) pos: vec4f, @location(0) uv: vec2f,
+  @location(1) wp: vec3f, @location(2) params: vec4f, @location(3) @interpolate(flat) kind: f32 };
+@vertex fn vs(@builtin(vertex_index) id: u32, @location(0) centre: vec4f,
+  @location(1) params: vec4f, @location(2) axis: vec4f) -> Cloud {
+  let uv=vec2f(f32(id&1u),f32(id>>1u))*2.-1.;
+  let view=vec3f(F.vp[0].w,F.vp[1].w,F.vp[2].w);
+  let right=normalize(vec3f(F.vp[0].x,F.vp[1].x,F.vp[2].x));
+  var offset=centre.w*(right*uv.x+cross(right,view)*uv.y);
+  if (axis.w==2.) {
+    let side=normalize(cross(view,axis.xyz)+.0001*right);
+    offset=axis.xyz*uv.x+centre.w*side*uv.y;
+  }
+  let wp=centre.xyz+offset;
+  return Cloud(F.vp*vec4f(wp,1.),uv,wp,params,axis.w);
+}
+@fragment fn fs(i: Cloud) -> @location(0) vec4f {
+  let rr=dot(i.uv,i.uv);
+  if (rr>=1.) { discard; }
+  let zb=textureLoad(dpT,vec2i(i.pos.xy),0);
+  let depth=F.ivp*vec4f(i.pos.xy/vec2f(textureDimensions(dpT))*vec2f(2.,-2.)+vec2f(-1.,1.),zb,1.);
+  let d=distance(i.wp,F.eye.xyz);
+  let gap=distance(depth.xyz/depth.w,F.eye.xyz)-d;
+  let alpha=i.params.x*smoothstep(0.,.32,gap)*smoothstep(.45,2.2,d);
+  if (alpha<=.001) { discard; }
+  if (i.kind==2.) { return vec4f(14.,2.8+.9*i.uv.x,.12,alpha*(1.-rr)); }
+  if (i.kind==1.) { return vec4f(12.,4.,.7,alpha*pow(1.-sqrt(rr),2.)); }
+  let q=i.uv*2.6+vec2f(67.*i.params.z,-2.1*i.params.w);
+  let n=fbm(q+1.3*vnoise(q*1.4));
+  let density=1.-sqrt(rr)+.96*(n-.49);
+  let hot=smoothstep(.35,1.23,i.params.y+.88*(n-.48)+.22*density);
+  let soot=select(vec3f(.047,.043,.045),vec3f(.46,.48,.51),i.kind==3.)*(.45+n*1.45+i.uv.y*.27);
+  let flame=vec3f(9.*hot*hot,2.65*pow(hot,4.),.48*pow(hot,8.));
+  let a=alpha*smoothstep(.04,.54,density)*(1.-smoothstep(.6,1.,rr));
+  return vec4f(haze(soot+flame,i.wp),a);
+}`;
+
+// Spray is emitted at the original contact, even as the vehicle moves away.
+const SPRAY_WGSL = FRAME_WGSL + LOOSE_WGSL + /*wgsl*/`
+@group(1) @binding(0) var dpT: DEPTH_T;
+struct Puff { @builtin(position) pos: vec4f, @location(0) uv: vec2f,
+  @location(1) wp: vec3f, @location(2) tint: vec4f, @location(3) seed: f32 };
+fn deposit(p: vec2f, road: vec4f) -> f32 {
+  let x=road.x; let s=road.y; let hw=road.z; let crossFade=max(0.,road.w);
+  if (road.w < 0.) { return 1.; }
+  if (F.sty.x == 1.) { return shoulderDust(p,x,hw)*(1.-crossFade); }
+  if (F.sty.x == 2.) { return snowCover(p,x,hw)*(1.-crossFade); }
+  if (F.sty.x == 3.) { return greenHeap(p,x,s,hw)*(1.-crossFade); }
+  if (F.sty.x == 4.) {
+    let c=ashCover(p,x,s,hw,roadWear(x,s,hw),1.,crossFade);
+    return max(c.x,c.y);
+  }
+  if (F.sty.x == 5.) {
+    let c=sandCover(p,x,s,hw,roadWear(x,s,hw),1.,0.,crossFade);
+    return max(c.y,c.z);
+  }
+  return 0.;
+}
+@vertex fn vs(@builtin(vertex_index) id: u32, @location(0) start: vec4f,
+  @location(1) motion: vec4f, @location(2) road: vec4f) -> Puff {
+  let uv=vec2f(f32(id&1u),f32(id>>1u))*2.-1.;
+  let t=start.w; let seed=motion.w;
+  let speed=length(motion.xy);
+  let f=motion.xy/max(.01,speed);
+  let lateral=vec2f(-f.y,f.x);
+  let force=smoothstep(1.,32.,speed);
+  let amount=smoothstep(.12,.85,deposit(start.xy,road));
+  let visibility=1.-smoothstep(68.,96.,distance(start.xyz,F.eye.xyz));
+  let opacity=visibility*amount*(.22+.42*force)*smoothstep(0.,.045,t)*(1.-smoothstep(.07,.86,t));
+  if (opacity < .005) { return Puff(vec4f(2.,2.,2.,1.),uv,start.xyz,vec4f(0.),seed); }
+  let spread=motion.z*(.5+1.9*seed)+sin(seed*41.)*.6;
+  var xy=start.xy+t*(spread*lateral-f*(.7+force*2.7));
+  var z=start.z+.07+t*(.8+1.5*seed+force)-t*t*1.1;
+  var rad=(.2+t*(1.3+seed))*(.72+.48*force);
+  if (road.w < -1.5) {
+    // The impact pushes material forward and out, then gravity pulls it down.
+    let flight=t*(1.-.55*t);
+    xy=start.xy+flight*(f*(3.+force*6.+seed*3.)+lateral*(motion.z*(4.+4.*force)+sin(seed*41.)));
+    z=start.z+.08+t*(1.8+2.6*force+2.2*seed)-4.9*t*t;
+    rad=(.28+t*(1.35+seed))*(.76+.55*force);
+  }
+  let centre=vec3f(xy,z);
+  let view=normalize(centre-F.eye.xyz);
+  let right=normalize(vec3f(view.y,-view.x,.00001));
+  let wp=centre+rad*(right*uv.x+cross(right,view)*uv.y);
+  let colors=array<vec3f,7>(vec3f(.3),vec3f(.53,.27,.12),vec3f(1.25,1.43,1.6),
+    vec3f(.19,.21,.115),vec3f(.13,.135,.21),vec3f(1.12,.54,.19),vec3f(.28,.18,.1));
+  return Puff(F.vp*vec4f(wp,1.),uv,wp,vec4f(colors[clamp(i32(F.sty.x),0,6)],opacity),seed);
+}
+@fragment fn fs(i: Puff) -> @location(0) vec4f {
+  let rr=dot(i.uv,i.uv);
+  if (rr>=1.) { discard; }
+  let zb=textureLoad(dpT,vec2i(i.pos.xy),0);
+  let depth=F.ivp*vec4f(i.pos.xy/vec2f(textureDimensions(dpT))*vec2f(2.,-2.)+vec2f(-1.,1.),zb,1.);
+  let d=distance(i.wp,F.eye.xyz);
+  let gap=distance(depth.xyz/depth.w,F.eye.xyz)-d;
+  if (gap<=0.) { discard; }
+  let q=i.wp*2.9+vec3f(i.seed*13.,0.,-F.eye.w*1.3);
+  let cloud=.7*n3(q)+.3*n3(q*3.4);
+  let a=i.tint.a*(1.-rr)*(1.-rr)*smoothstep(.18,.73,cloud)*smoothstep(0.,.28,gap)*smoothstep(.8,2.4,d);
+  return vec4f(haze(i.tint.rgb*(.65+.65*cloud),i.wp),a);
 }`;
 
 // ---- smoke: soft billboard puffs, each lit by its nearest lamp
@@ -1113,7 +1291,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) 
 const MESH_IO = /*wgsl*/`
 struct VI { @location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec4f, @location(3) uv: vec2f,
   @location(4) m0: vec4f, @location(5) m1: vec4f, @location(6) m2: vec4f, @location(7) m3: vec4f, @location(8) tint: vec4f,
-  @location(9) wear: vec4f, @location(10) org: vec4f /* w: 1 if damageable */ };
+  @location(9) wear: vec4f, @location(10) org: vec4f /* w: damageable + skirt buildup */ };
 `;
 const MESH_WGSL = FRAME_WGSL + MESH_IO + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) c: vec4f, @location(3) uv: vec2f, @location(4) tint: vec4f, @location(5) lp: vec3f,
@@ -1189,7 +1367,9 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
   if (i.org.w > .5 && abs(i.c.a - 2.) < .5) { let d = hurt(q, i.wear); if (d > 0.) { let nb = F.vp * vec4f(w.xyz + normalize(F.eye.xyz - w.xyz) * (.03 + .2 * d), 1.); cp.z = nb.z / nb.w * cp.w; } }
   var normal = i.n;
   if (i.tint.g >= 5. && round(i.c.a * 255.) == 9.) { normal.x *= i.tint.a * i.tint.a; }
-  return VO(cp, w.xyz, (m * vec4f(normal, 0.)).xyz, i.c, i.uv, i.tint, i.p, q, i.wear * i.org.w);
+  var tint = i.tint;
+  if (round(i.c.a * 255.) == 27.) { tint.a = max(0., i.org.w - 1.); }
+  return VO(cp, w.xyz, (m * vec4f(normal, 0.)).xyz, i.c, i.uv, tint, i.p, q, i.wear * min(i.org.w, 1.));
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp);
@@ -1231,7 +1411,7 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
       /* soot */
       let soot = smoothstep(.55, 1., dmg) * fbm(i.q.xy * 6. + 11.) * .7; alb *= 1. - soot; rough = mix(rough, .9, soot);
     }
-  } else if (mat == 1 || mat == 25) { rough = .62; }
+  } else if (mat == 1 || mat == 25 || mat == 27) { rough = .62; }
   else if (mat == 2) { alb = vec3f(.015, .02, .03); rough = .06; coat = 1.; }
   else if (mat == 10) { alb = mix(vec3f(.03, .035, .04), vec3f(.2, .23, .26), smoothstep(.2, .95, n.z)); rough = .04; coat = 1.; } /* glass bubble */
   else if (mat == 3 || mat == 19 || mat == 24) { /* bare metal / satin track steel */
@@ -1401,13 +1581,44 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
     alb = mix(vec3f(.09,.105,.15),vec3f(.95,.28,.022),mark);
     emit += vec3f(1.,.17,.01)*smoothstep(.26,.32,abs(i.lp.x))*2.;
   }
+  // Local coordinates keep deposits attached to the rotating tyre or belt shoe.
+  if (mat == 28) {
+    let pressed = select(alb*.23,vec3f(.12,.23,.31),F.sty.x == 2.);
+    alb = mix(alb,pressed,imprint(i.wp)); rough = .92;
+  }
+  var contact = 0.;
+  if (mat == 27 && i.tint.a > 0.) {
+    let rim = .13 + .135 * vnoise(i.lp.xy * 4.) + .045 * (n3(i.lp * 28.) - .5);
+    let bottom = 1. - smoothstep(.015,.21,i.uv.x);
+    contact = (1. - smoothstep(rim - .085, rim + .012, i.uv.x)) * (.38 + .94 * bottom);
+  } else if (i.tint.b < -.5 && i.tint.b > -1.5 && (mat == 1 || mat == 5)) {
+    let radius = length(i.lp.xz) / i.tint.r;
+    let shoulder = abs(i.lp.y) / i.tint.g;
+    contact = smoothstep(.86,.975,radius) * (1. - smoothstep(.72,.99,shoulder));
+  } else if (i.tint.b < -1.5 && (mat == 24 || mat == 25)) {
+    contact = smoothstep(.001,.014,i.lp.z) * (1. - smoothstep(.15,.202,abs(i.lp.y)));
+  }
+  if (contact > 0. && i.tint.a > 0.) {
+    // Basalt dust, snow, verdigris, ash, desert sand and furnace slag.
+    let dust = array<vec3f,7>(vec3f(.22,.19,.16), vec3f(.36,.14,.065), vec3f(.82,.92,1.),
+      vec3f(.15,.31,.19), vec3f(.29,.28,.39), vec3f(.65,.34,.125), vec3f(.35,.19,.13));
+    let p = i.lp + vec3f(.37,.13,.71);
+    let clumps = mix(n3(p*15.),.5,smoothstep(.012,.065,span));
+    let grain = mix(n3(p*74.),.5,fineFade);
+    let density = .07 + .42 * smoothstep(.28,.78,clumps*.7 + grain*.3);
+    let sediment = select(0., .18 * (1. - smoothstep(0.,.16,i.uv.x)), mat == 27);
+    let cover = contact * i.tint.a * (density + sediment);
+    alb = mix(alb,dust[clamp(i32(F.sty.x),0,6)],cover);
+    if (F.sty.x == 2.) { emit += vec3f(.09,.12,.15) * cover; }
+    rough = mix(rough,.94,cover); metal *= 1. - cover;
+  }
   let sh = shadow(i.wp, n);
   if (mat == 24 || mat == 25) { /* Original tread materials without sun or grazing glints. */
     let base = surfaceLight(alb,n,v,rough,metal,sh,ao,true);
     // Merge subpixel bars and pads into one tread tone.
     let fade = (1. - smoothstep(.08,.35,abs(dot(n,v)))) * fineFade;
     let mean = vec3f(.028,.03,.033) * mix(1.,.2,F.sty.w);
-    return vec4f(haze(mix(base,mean,fade),i.wp),1.);
+    return vec4f(haze(mix(base + emit,mean,fade),i.wp),1.);
   }
   if (mat == 23) { /* Matte track hardware and rear tabs: diffuse light only. */
     let ambient = mix(vec3f(.15,.16,.19),vec3f(.035,.04,.07),F.sty.w);
