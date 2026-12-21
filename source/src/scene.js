@@ -132,6 +132,21 @@ async function sceneGraphics(g) {
 }
 // Automatic resolution step. FSR follows the Upscaling choice.
 let fsrRetry = 0;
+// GPU time of a frame in ms for the statistics line: an empty pass at each end of the frame takes a timestamp
+let statOn = false, gpuMs = 0, gpuQ = null;
+function gpuMark(e, end) {
+  if (!statOn || !hasTS) return;
+  gpuQ ||= { set: device.createQuerySet({ type: 'timestamp', count: 2 }), buf: device.createBuffer({ size: 16, usage: BU.QUERY_RESOLVE | BU.COPY_SRC }), read: device.createBuffer({ size: 16, usage: BU.COPY_DST | BU.MAP_READ }), view: device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: TU.RENDER_ATTACHMENT }).createView(), busy: false, sent: false };
+  e.beginRenderPass({ colorAttachments: [{ view: gpuQ.view, loadOp: 'load', storeOp: 'discard' }], timestampWrites: { querySet: gpuQ.set, [end ? 'endOfPassWriteIndex' : 'beginningOfPassWriteIndex']: end } }).end();
+  if (!end) return;
+  e.resolveQuerySet(gpuQ.set, 0, 2, gpuQ.buf, 0);
+  if (!gpuQ.busy) { e.copyBufferToBuffer(gpuQ.buf, 0, gpuQ.read, 0, 16); gpuQ.sent = true; }
+}
+function gpuRead() {
+  const q = gpuQ; if (!q?.sent) return;
+  q.sent = false; q.busy = true;
+  q.read.mapAsync(GPUMapMode.READ).then(() => { const a = new BigInt64Array(q.read.getMappedRange()); gpuMs = Number(a[1] - a[0]) / 1e6; q.read.unmap(); q.busy = false; }, () => { q.busy = false; });
+}
 function sceneScale(scale) {
   const fsr = gfxFSR(gfxActive);
   UP = scale; FSR = fsr && !!fsrCache; upPipes = FSR ? fsrCache : [];
@@ -751,7 +766,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   for (let i = 0; i < n; i++) { const o = i * CAR_N; if (gone(o)) wreckFire(cars[o + C_PX], cars[o + C_PY], cars[o + C_PZ], RACE_RESTORE - cars[o + C_DEAD], i); }
   const nMine = iMine2 - iMine, nMine2 = iMine3 - iMine2, nMine3 = iItem[0] - iMine3, nBall = k - iBall;
   Q.writeBuffer(instB, 0, instF, 0, k * INST_F);
-  const e = device.createCommandEncoder();
+  const e = device.createCommandEncoder(); gpuMark(e, 0);
   if (!cam.shotsOnly) rocketSmoke(race,cam);
   if (!cam.shotsOnly && !cam.thumbnail) damageSmoke(race,cars,cam);
   if (plumeCount) Q.writeBuffer(plumeBuffer,0,plumeData,0,plumeCount*trailStride);
@@ -817,5 +832,5 @@ function sceneDraw(cam, race, cars, lamps, time) {
   post(pComp, compBG, aaTargets[0]?.createView() ?? scene);
   aaPipes.forEach((pipe, k) => post(pipe, aaGroups[k], aaTargets[k + 1]?.createView() ?? scene));
   upPipes.forEach((pipe, k) => post(pipe, upGroups[k], upTargets[k + 1]?.createView() ?? output));
-  Q.submit([e.finish()]);
+  gpuMark(e, 1); Q.submit([e.finish()]); gpuRead();
 }

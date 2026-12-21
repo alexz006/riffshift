@@ -518,9 +518,10 @@ function compareTracks() {
 }
 const OPT_TABS = { game: 'Game', detail: 'Graphics', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
 const optTabs = (st) => Object.entries(OPT_TABS).map(([id, t]) => cBtn('otab:' + id, t, id === optTab ? 'on' : '', false, st)).join('');
-let gfxBusy = false, gfxNotice = '', gfxFpsOwn = false;
-// A new preset brings its frame rate, unless the player chose one after it.
-function gfxPresetFps(lv, was) { if (lv !== was && !gfxFpsOwn) frameLimit(gfxFps(lv), false); gfxFpsOwn = false; }
+let gfxBusy = false, gfxNotice = '', fpsPick = null, fpsPickOwn = false;
+// The frame rate waits for Apply. A new preset brings its rate, unless the player chose one after it.
+const fpsShown = () => fpsPick ?? fpsCap, optChanged = () => gfxChanged() || (fpsPick !== null && fpsPick !== fpsCap);
+function fpsApply() { if (fpsPick !== null) frameLimit(fpsPick, fpsPickOwn); fpsPick = null; }
 const gfxValue = (key) => key === 'scale' ? Math.round(gfxResolution(gfxPick) * 100) : gfxPick[key];
 function gfxPanel() {
   const g = gfxPick, levels = ['High','Medium','Low'], off = ['High','Medium','Off'];
@@ -530,15 +531,15 @@ function gfxPanel() {
     (key === 'scale' ? cBtn('gfx:scale:0','Auto',g.scale ? '' : 'on') : '') +
     `<input id="gfx-${key}" type=range min=50 max="${high}" step="${step}" value="${gfxValue(key)}" data-gfx="${key}" aria-label="${name}" aria-valuetext="${gfxValue(key)}%"><output>${gfxValue(key)}%</output></div>`;
   return '<div class="p gfx">' + row('lv','Preset',levels) +
-    '<div class="gfxRow"><span>Frame rate</span>' + frameRates.map(rate => cBtn('fps:' + rate, rate ? rate + ' FPS' : 'Display', fpsCap === rate ? 'on' : '')).join('') + '</div>' +
+    '<div class="gfxRow"><span>Frame rate</span>' + frameRates.map(rate => cBtn('fps:' + rate, rate ? rate + ' FPS' : 'Display', fpsShown() === rate ? 'on' : '')).join('') + '</div>' +
     slider('scale','Resolution',100,5) +
     '<div class="gfxRow"><span>Upscaling</span>' + cBtn('gfx:up:0','Off',g.up ? '' : 'on') +
     cBtn('gfx:up:1','Auto',g.up ? 'on' : '') + '</div>' +
     row('aa','Anti-aliasing',['MSAA 4×','SMAA','FXAA']) + row('shadows','Shadows',off) + row('glow','Glow',off) +
     row('terrain','Terrain detail',levels) + slider('distance','Detail distance',200,10) +
     row('effects','Effects',levels) +
-    '<div class="gfxFoot"><span>' + (gfxNotice || (held && gfxReload() ? 'Reloading ends this race' : '* Requires reload · FPS changes immediately')) + '</span>' +
-    cBtn('apply',gfxBusy ? 'Applying…' : gfxReload() ? 'Apply and reload' : 'Apply','a',gfxBusy || !gfxChanged()) + '</div></div>';
+    '<div class="gfxFoot"><span>' + (gfxNotice || (held && gfxReload() ? 'Reloading ends this race' : '* Requires reload')) + '</span>' +
+    cBtn('apply',gfxBusy ? 'Applying…' : gfxReload() ? 'Apply and reload' : 'Apply','a',gfxBusy || !optChanged()) + '</div></div>';
 }
 const camFields = { topH: ['Height', 0], topTilt: ['Tilt', 0], back: ['Distance', 1], backH: ['Height', 1], drone: ['Distance', 2], droneH: ['Height', 2] };
 const camValue = (k) => (k === 'back' || k === 'drone') && !camSet[k] ? 'Hood' : k === 'topTilt' ? round(CAM_TILT * 180 / PI + camSet[k]) + '&deg;' : camSet[k] + '%';
@@ -710,22 +711,22 @@ async function campAct(a) {
     keep('scrapBotOffsets', JSON.stringify(botOffsets));
     campDraw(); return;
   }
-  if (k === 'fps') { frameLimit(+v); gfxFpsOwn = true; campDraw(); return; }
+  if (k === 'fps') { gfxNotice = ''; fpsPick = +v === fpsCap && gfxPick.lv === gfxActive.lv ? null : +v; fpsPickOwn = true; campDraw(); return; }
   if (k === 'gfx') {
     gfxNotice = '';
-    if (v === 'lv') { gfxPick = gfxPreset(+w); gfxFpsOwn = false; }
+    if (v === 'lv') { gfxPick = gfxPreset(+w); fpsPick = +w === gfxActive.lv ? null : gfxFps(+w); fpsPickOwn = false; }
     else gfxPick[v] = +w;
     campDraw(); return;
   }
   if (k === 'apply') {
-    if (gfxBusy || !gfxChanged()) return;
+    if (gfxBusy || !optChanged()) return;
+    if (!gfxChanged()) { fpsApply(); campDraw(); return; }
     if (!gfxReload()) {
       const pick = { ...gfxPick };
       gfxBusy = true; gfxNotice = ''; campDraw();
       try {
-        const was = gfxActive.lv;
         await sceneGraphics(pick);
-        gfxSave(pick); gfxPresetFps(pick.lv, was);
+        gfxSave(pick); fpsApply();
       } catch (err) {
         console.warn('Graphics settings', err);
         gfxNotice = 'Could not apply settings. Try again.';
@@ -735,7 +736,7 @@ async function campAct(a) {
       }
       return;
     }
-    gfxPresetFps(gfxPick.lv, gfxActive.lv); gfxSave(gfxPick);
+    fpsApply(); gfxSave(gfxPick);
     const url = new URL(location.href);
     for (const key of ['lv','up','fsr','ash','ribs','caps','teeth','rime']) url.searchParams.delete(key);
     if (url.href === location.href) location.reload(); else location.replace(url.href);
@@ -794,7 +795,7 @@ $('cg').addEventListener('input', (e) => {
     e.target.closest('.gfxRow').querySelector('output').value = gfxValue(setting) + '%';
     const panel = e.target.closest('.gfx');
     if (setting === 'scale') panel.querySelector('[data-a="gfx:scale:0"]').classList.remove('on');
-    panel.querySelector('[data-a="apply"]').disabled = gfxBusy || !gfxChanged();
+    panel.querySelector('[data-a="apply"]').disabled = gfxBusy || !optChanged();
     return;
   }
   const view = e.target.dataset.cam;

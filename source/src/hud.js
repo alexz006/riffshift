@@ -95,6 +95,15 @@ function hudFrame(race, me, cars) {
   c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   c.fillText(String(race.place[me] + 1), x, y + radius * .53, radius * 1.52);
 }
+// statistics line: frame rate, worst and late frames, GPU time, render size
+let statN = 0, statT = 0, statMax = 0, statMin = 1e9, statPer = 1e9, statLate = 0, statTot = 0;
+function statFrame(ms) {
+  statN++; statT += ms; if (ms > statMax) statMax = ms; if (ms < statMin) statMin = ms; if (ms > max(fpsCap ? 1000 / fpsCap : 0, hzMs || statPer) * 1.5) { statLate++; statTot++; }
+  if (statT < 500) return;
+  $('hq').textContent = `${round(statN * 1000 / statT)} fps  ·  worst frame ${statMax.toFixed(1)} ms  ·  late frames ${statLate} (total ${statTot})  ·  GPU ${hasTS ? gpuMs.toFixed(2) + ' ms' : 'n/a'}  ·  ${W}x${Hh} (${round(UP * 100)}%)`;
+  statPer = statMin; statN = statT = statMax = statLate = 0; statMin = 1e9;
+}
+KEY_ONCE.KeyH = () => { statOn = !statOn; statN = statT = statMax = statLate = statTot = 0; statMin = statPer = 1e9; $('hq').textContent = ''; };
 // result table
 // lap panel portrait
 // Six columns and three rows of square portraits.

@@ -392,6 +392,7 @@ if (!OFF) {
     if (!dead && frameDue(t)) {
       const dt = lastT ? (t - lastT) / 1000 : 0, scale = lastT ? dynFrame(t - lastT) : 0;
       if (scale) sceneScale(scale);
+      if (statOn && lastT) statFrame(t - lastT);
       lastT = t; gameFrame(dt);
     }
     requestAnimationFrame(loop);

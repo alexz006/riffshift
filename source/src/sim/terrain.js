@@ -197,8 +197,8 @@ function terrainApply(tr, seed, gapRun, trailer, style, ridges) {
   for (const [kind, at] of tr.jumps)
     reserve(at - (kind === 3 ? gapRun : 10), at + jumpSpan(tr, kind) + JUMP_LAND + (kind === 4 ? 4 : 0), 1);
 
-  // Fit the whole candidate before touching the road. Bound the resulting grade,
-  // not just the extra height. A failed fit never requests another circuit.
+  // Fit the whole candidate before touching the road. Bound the extra height
+  // and the resulting grade. A failed fit never requests another circuit.
   function apply() {
     for (const { a, b } of tr.cross) if (dz[a] !== dz[b]) return false;
     let scale = 1;

@@ -30,7 +30,7 @@ for (let p = 0; p < S.PLANETS.length; p++) for (const seed of [11, 4242]) {
   assert.equal(R.on(), null); assert.equal(clips.length, 2); saved++; kinds[clip.event] = (kinds[clip.event] || 0) + 1;
   const n = clip.ticks.length, w = clip.cars.length / n / 6, at = clip.ticks.indexOf(fin);
   assert.equal(w, clip.fields.car.reduce((a, f) => a + f[1], 0));
-  // 18 s before the line, the crossing step itself, 2 s after it; the first clip ends at the line.
+  // 18 s before the line, the crossing step itself, 2 s after it. The first clip ends at the line.
   for (const c of clips) { assert.equal(c.fin, fin); assert(fin - c.start <= 1080 && fin - c.start > 1077); }
   assert.equal(first.end, fin); assert.equal(clip.end, fin + 120); assert(at > 0); assert(R.replayBeats(clip, first) && !R.replayBeats(first, clip));
   for (let i = 0; i < 6; i++) for (let k = 0; k < 7; k++) assert.equal(clip.cars[at * 6 * w + i * w + k], Math.fround(line[i * CAR_N + k]));

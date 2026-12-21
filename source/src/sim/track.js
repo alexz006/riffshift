@@ -243,8 +243,7 @@ function trackClassic(seed, pl, division, profile = {}) {
     const t = trackTry(candidate, pl, division, s, compact ? { ...layout, compact } : layout, variant);
     if (!t) continue;
     if (tune) {
-      // Only rank complete, safe outlines. Bound both usable laps and raw
-      // retries after a match, so sparse layouts cannot stall the menu.
+      // Rank only complete, safe outlines. Usable laps and raw retries after a match have limits.
       // On a very short third stage the broken bridge can replace the overpass.
       const useAlt = variant || (pl === 2 && k >= 1000 && !t.cross.length);
       const ready = terrainReady(t, useAlt);

@@ -497,7 +497,7 @@ function railZ(tr, hint, x, y, high) {
   }
   return -Infinity;
 }
-// how far a point from zLo to zHi is inside the road's end at a hole, 0 if it is outside; FACE_N: the way out
+// how far a point from zLo to zHi is inside the road's end at a hole, 0 if it is outside. FACE_N: the way out
 const FACE_STEP = 0.25, FACE_DEPTH = 3, FACE_N = [0, 0];
 function faceDepth(tr, hint, px, py, x, y, zLo, zHi, pad) {
   const n = tr.n; let best = 0;

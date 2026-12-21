@@ -22,7 +22,8 @@ $('w').hidden = !!navigator.gpu || !!navigator.userAgentData;
 if (!navigator.gpu) fail('This game needs WebGPU. Try a current Chrome or Edge, on iPhone and iPad Safari of iOS 26 or newer.');
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) fail('No WebGPU adapter found.');
-const device = await adapter.requestDevice();
+const hasTS = adapter.features.has('timestamp-query');
+const device = await adapter.requestDevice({ requiredFeatures: hasTS ? ['timestamp-query'] : [] });
 // ?debug: show GPU info and first errors on the page
 const DBG = /[?&#]debug/.test(location.href), dbgLog = [];
 const dbg = (m) => {
