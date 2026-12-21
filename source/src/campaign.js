@@ -447,7 +447,7 @@ addEventListener('resize', campFit); campFit();
 // Single: first of the three cars shown, -1 keeps the chosen car in view.
 let carFrom = -1;
 const singleFrom = (L) => carFrom >= 0 ? carFrom % L.length : min(max(0, L.indexOf(optCar) - 1), max(0, L.length - 3));
-let mainSee = ''; // main menu, right side: '', opt, credits or install
+let mainSee = ''; // main menu, right side: '', credits or install
 const CREDITS = [
   ['rrr3d', 'Car physics, computer drivers, weapons and track rules, ported from C++', 'https://github.com/q4a/rrr3d'],
   ['VoxCPM', 'Voices', 'https://github.com/OpenBMB/VoxCPM'],
@@ -455,13 +455,13 @@ const CREDITS = [
   ['Nano Banana 3', 'Landscapes'],
   ['Fable 5.2 and GPT-6.3 Astra', 'Code'],
 ];
-const trackFields = { len: ['Lap length', 'Shorter', 'Longer', 3], wid: ['Road width', 'Narrower', 'Wider', 2] };
+const trackFields = { len: ['Lap length', 'Shorter', 'Longer'], wid: ['Road width', 'Narrower', 'Wider'] };
 const trackOffsets = {};
 for (const k of Object.keys(trackFields))
-  trackOffsets[k] = clamp(+kept('scrapTrack_' + k, TRACK_DEFAULT[k]) | 0, -2, trackFields[k][3]);
+  trackOffsets[k] = clamp(+kept('scrapTrack_' + k, TRACK_DEFAULT[k]) | 0, ...TRACK_LIMITS[k]);
 function trackLengthLabel(slot) {
   const percent = (slot - TRACK_DEFAULT.len) * 10;
-  return percent ? '+' + percent + '%' : '0%';
+  return (percent > 0 ? '+' : '') + percent + '%';
 }
 function trackValue(k) {
   const v = trackOffsets[k];
@@ -470,8 +470,8 @@ function trackValue(k) {
 function trackSliders() {
   return '<div class="p col botTune" style="gap:14px"><div class=r style="align-items:center"><div class=k>Tracks</div><span class=d>Single race &amp; campaign only</span>' +
     cBtn('resetTracks', 'Reset', '', false, 'margin-left:auto;font-size:21px;min-height:34px;padding:6px 14px 3px') + '</div>' +
-    Object.entries(trackFields).map(([k, [title, left, right, limit]]) =>
-      `<label><span>${title}</span><small>${left}</small><input type=range aria-label="${title}" min="-2" max="${limit}" step=1 value="${trackOffsets[k]}" aria-valuetext="${trackValue(k)}" data-track="${k}"><small>${right}</small><output>${trackValue(k)}</output></label>`
+    Object.entries(trackFields).map(([k, [title, left, right]]) =>
+      `<label><span>${title}</span><small>${left}</small><input type=range aria-label="${title}" min="${TRACK_LIMITS[k][0]}" max="${TRACK_LIMITS[k][1]}" step=1 value="${trackOffsets[k]}" aria-valuetext="${trackValue(k)}" data-track="${k}"><small>${right}</small><output>${trackValue(k)}</output></label>`
     ).join('') + '<div id="trackCompare" aria-live="polite"></div>' +
     '<div class=d>Changes apply from the next race. Multiplayer uses room settings.</div></div>';
 }
@@ -497,7 +497,7 @@ function compareTracks() {
           <div class=r style="justify-content:space-between;color:${color}"><b>${i ? 'Your settings' : 'Default'}</b><b>${round(t.len)} m</b></div>
           <canvas width="620" height="260" style="display:block;width:100%;height:130px;object-fit:contain"></canvas>
           <div class=d>Road ${width} m · Range ${span} m</div>
-          <div style="background:#28304a;height:5px;margin-top:5px"><div style="height:100%;width:${5 * width}%;background:${color}"></div></div></div>`;
+          <div style="background:#28304a;height:5px;margin-top:5px"><div style="height:100%;width:${50 * width / (TRACK_HW + TRACK_LIMITS.wid[1])}%;background:${color}"></div></div></div>`;
       }).join('') + '</div>';
     box.querySelectorAll('canvas').forEach((canvas, i) => {
       const t = laps[i], f = fits[i], g = canvas.getContext('2d');
@@ -516,26 +516,59 @@ function compareTracks() {
     box.style.opacity = '1';
   }, 180);
 }
-const OPT_TABS = { detail: 'Detail', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
+const OPT_TABS = { game: 'Game', detail: 'Graphics', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
 const optTabs = (st) => Object.entries(OPT_TABS).map(([id, t]) => cBtn('otab:' + id, t, id === optTab ? 'on' : '', false, st)).join('');
-function optBody() {
-  const lv = +kept('scrapLv', LV), up = kept('scrapUp', '0'), V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
-  const box = (inner) => '<div class="p col" style="width:520px;gap:12px">' + inner + '</div>';
-  return optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
-     `<div class=k>Sound</div><div class=r style="gap:6px">${cBtn('snd:1', 'On', optSound ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')}${cBtn('snd:0', 'Off', optSound ? '' : 'on', false, 'flex:1;font-size:22px;min-height:42px')}</div>` +
-     V.map((q) => `<label class=r style="align-items:center"><span style="width:80px">${q[1]}</span><input type=range min=0 max=100 value="${round(optVol[q[0]] * 100)}" data-v="${q[0]}" style="flex:1;accent-color:#ffd23f"></label>`).join('')) : box('<div class=k>Detail</div>' +
-     `<div class=r style="gap:6px">${[[2, 'Low'], [1, 'Medium'], [0, 'High']].map((q) => cBtn('lvd:' + q[0], q[1], q[0] === lv ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')).join('')}</div>` +
-     `<div class=k>Upscaling</div><div class=r style="gap:6px">${[['0', 'Off'], ['1', 'Auto']].map((q) => cBtn('upd:' + q[0], q[1], q[0] === up ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')).join('')}</div>` +
-     '<div class=d style="font-size:14px">Auto draws fewer pixels on Low and Medium and sharpens the picture. High is always drawn in full</div>' +
-     (lv !== LV || up !== (UP_AUTO ? '1' : '0') ? cBtn('apply', 'Apply and reload', 'a') : '<div class=d style="font-size:14px">A change of detail or upscaling reloads the page</div>') + (held ? '<div class=d style="font-size:14px">Reloading ends this race</div>' : ''));
+let gfxBusy = false, gfxNotice = '', gfxFpsOwn = false;
+// A new preset brings its frame rate, unless the player chose one after it.
+function gfxPresetFps(lv, was) { if (lv !== was && !gfxFpsOwn) frameLimit(gfxFps(lv), false); gfxFpsOwn = false; }
+const gfxValue = (key) => key === 'scale' ? Math.round(gfxResolution(gfxPick) * 100) : gfxPick[key];
+function gfxPanel() {
+  const g = gfxPick, levels = ['High','Medium','Low'], off = ['High','Medium','Off'];
+  const row = (key, name, labels) => '<div class="gfxRow"><span>' + name + (gfxRestart.includes(key) ? ' *' : '') + '</span>' +
+    labels.map((label, i) => cBtn('gfx:' + key + ':' + i, label, g[key] === i ? 'on' : '')).reverse().join('') + '</div>';
+  const slider = (key, name, high, step) => `<div class="gfxRow"><span>${name}</span>` +
+    (key === 'scale' ? cBtn('gfx:scale:0','Auto',g.scale ? '' : 'on') : '') +
+    `<input id="gfx-${key}" type=range min=50 max="${high}" step="${step}" value="${gfxValue(key)}" data-gfx="${key}" aria-label="${name}" aria-valuetext="${gfxValue(key)}%"><output>${gfxValue(key)}%</output></div>`;
+  return '<div class="p gfx">' + row('lv','Preset',levels) +
+    '<div class="gfxRow"><span>Frame rate</span>' + frameRates.map(rate => cBtn('fps:' + rate, rate ? rate + ' FPS' : 'Display', fpsCap === rate ? 'on' : '')).join('') + '</div>' +
+    slider('scale','Resolution',100,5) +
+    '<div class="gfxRow"><span>Upscaling</span>' + cBtn('gfx:up:0','Off',g.up ? '' : 'on') +
+    cBtn('gfx:up:1','Auto',g.up ? 'on' : '') + '</div>' +
+    row('aa','Anti-aliasing',['MSAA 4×','SMAA','FXAA']) + row('shadows','Shadows',off) + row('glow','Glow',off) +
+    row('terrain','Terrain detail',levels) + slider('distance','Detail distance',200,10) +
+    row('effects','Effects',levels) +
+    '<div class="gfxFoot"><span>' + (gfxNotice || (held && gfxReload() ? 'Reloading ends this race' : '* Requires reload · FPS changes immediately')) + '</span>' +
+    cBtn('apply',gfxBusy ? 'Applying…' : gfxReload() ? 'Apply and reload' : 'Apply','a',gfxBusy || !gfxChanged()) + '</div></div>';
 }
-const optPanel = () => `<div class="p col opts"><div class=r style="align-items:center;gap:6px"><div class=k style="margin-right:auto">Options</div>${optTabs()}</div>${optBody()}</div>`;
+const camFields = { topH: ['Height', 0], topTilt: ['Tilt', 0], back: ['Distance', 1], backH: ['Height', 1], drone: ['Distance', 2], droneH: ['Height', 2] };
+const camValue = (k) => (k === 'back' || k === 'drone') && !camSet[k] ? 'Hood' : k === 'topTilt' ? round(CAM_TILT * 180 / PI + camSet[k]) + '&deg;' : camSet[k] + '%';
+const camSee = () => body.className === 'k' && (campScr === 'opt' || campScr === 'mpopt') && optTab === 'game' ? optCam : -1;
+function gamePanel() {
+  const big = 'flex:1;font-size:22px;min-height:42px';
+  return '<div class="p col camTune" style="width:420px;gap:12px"><div class=r style="align-items:center"><div class=k>Camera</div>' + cBtn('resetCam', 'Reset', '', false, 'margin-left:auto;font-size:21px;min-height:34px;padding:6px 14px 3px') + '</div>' +
+    `<div class=r style="gap:6px">${['Top', 'Behind', 'Drone'].map((t, i) => cBtn('camv:' + i, t, i === optCam ? 'on' : '', false, big)).join('')}</div>` +
+    Object.entries(camFields).filter(([, f]) => f[1] === optCam).map(([k, [title]]) =>
+      `<label><span>${title}</span><input type=range aria-label="${title}" min="${CAM_LIMITS[k][0]}" max="${CAM_LIMITS[k][1]}" step="${k === 'topTilt' ? 1 : 5}" value="${camSet[k]}" data-cam="${k}"><output>${camValue(k)}</output></label>`).join('') +
+    `<div class=k>Rival armour bars</div><div class=r style="gap:6px">${cBtn('foes:1', 'On', optFoes ? 'on' : '', false, big)}${cBtn('foes:0', 'Off', optFoes ? '' : 'on', false, big)}</div></div>`;
+}
+function optBody() {
+  const V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
+  const box = (inner) => '<div class="p col" style="width:520px;gap:12px">' + inner + '</div>';
+  return optTab === 'game' ? gamePanel() : optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
+     `<div class=k>Sound</div><div class=r style="gap:6px">${cBtn('snd:1', 'On', optSound ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')}${cBtn('snd:0', 'Off', optSound ? '' : 'on', false, 'flex:1;font-size:22px;min-height:42px')}</div>` +
+     V.map((q) => `<label class=r style="align-items:center"><span style="width:80px">${q[1]}</span><input type=range min=0 max=100 value="${round(optVol[q[0]] * 100)}" data-v="${q[0]}" style="flex:1;accent-color:#ffd23f"></label>`).join('')) : gfxPanel();
+}
 const creditsPanel = () => '<div class="p col cred"><div class=k>Credits</div>' + CREDITS.map(([name, what, url]) => {
   const text = `<div class=h>${name}</div><div class=d>${what}</div>`;
   return url ? `<a href="${url}" target=_blank rel=noopener>${text}<div class=c>${url.slice(8)}</div></a>` : `<div>${text}</div>`;
 }).join('') + '<div class=tip><div class=h>RIFFSHIFT by alexz006</div><div class=d>The page of the game: <a class=c href="https://wasd.fly/riffshift/" target=_blank rel=noopener>wasd.fly/riffshift</a></div><div class=d>Source code, GPL-3.0: <a class=c href="https://github.com/alexz006/riffshift" target=_blank rel=noopener>github.com/alexz006/riffshift</a></div></div><div class=ends>' + (canInstall() ? cBtn('install', icon('install') + 'Install', 'g') : '') + `<a class=coffee href="https://wasd.fly/donate/" target=_blank rel=noopener>${icon('coffee')}Buy me a coffee</a></div></div>`;
+let optFrom = 'pause';
+const optScreen = () => cTop('Options', '') + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class=col style="width:200px;gap:8px">' + optTabs('text-align:left') + '</div><div class=col style="flex:1;min-width:0' + (optTab === 'game' ? ';align-items:flex-end' : '') + '">' + optBody() +
+  `</div></div><div class=r style="justify-content:flex-end">${cBtn('optback', 'Back')}</div>`;
 function campDraw() {
   const s = campScr; let h = '';
+  // the nick field of the room keeps its focus over a redraw
+  const typed = s === 'mproom' && document.activeElement, caret = typed && typed.id === 'mpn' ? [typed.selectionStart, typed.selectionEnd] : null;
   const pilotCard = (id, size = 56, detail = '') => `<div class=r style="align-items:center;gap:12px">
     ${cFace(id, size)}<div><div class=h style="font-size:26px">${DRIVERS[id].name}</div>
     <div class=c style="font-size:14px;line-height:1.2;white-space:nowrap">${DRIVERS[id].perk.split(' · ').join('<br>')}</div>${detail}</div></div>`;
@@ -544,8 +577,8 @@ function campDraw() {
   else if (s === 'main') {
     const mi = (a, ic, t, cls) => cBtn(a, `<i>${icon(ic)}</i>${t}`, cls);
     h = '<div class=r style="flex:1;gap:30px;padding:14px 10px 0"><div class="col menuList" style="width:440px;gap:10px"><div class=h>RIFFSHIFT</div><div class=hz style="width:400px"></div><div class=d>Interplanetary Combat Racing</div>' +
-      mi(camp ? 'cont' : 'scr:new', 'trophy', 'Campaign', 'a') + mi('single', 'flag', 'Single race') + mi('mpscr:mp', 'players', 'Multiplayer') + mi('opt', 'gear', 'Options', mainSee === 'opt' ? 'on' : '') + mi('credits', 'star', 'Credits', mainSee === 'credits' || mainSee === 'install' ? 'on' : '') + '</div>' +
-      `<div style="flex:1;display:flex;flex-direction:column;justify-content:${mainSee ? 'flex-start;padding-top:28px' : 'flex-end'};gap:18px">` + (mainSee === 'credits' ? creditsPanel() : mainSee === 'install' ? installPanel() : mainSee === 'opt' ? optPanel() : '<div class="p col" style="gap:12px"><div class=k>Campaign</div>' +
+      mi(camp ? 'cont' : 'scr:new', 'trophy', 'Campaign', 'a') + mi('single', 'flag', 'Single race') + mi('mpscr:mp', 'players', 'Multiplayer') + mi('opt', 'gear', 'Options') + mi('credits', 'star', 'Credits', mainSee === 'credits' || mainSee === 'install' ? 'on' : '') + '</div>' +
+      `<div style="flex:1;display:flex;flex-direction:column;justify-content:${mainSee ? 'flex-start;padding-top:28px' : 'flex-end'};gap:18px">` + (mainSee === 'credits' ? creditsPanel() : mainSee === 'install' ? installPanel() : '<div class="p col" style="gap:12px"><div class=k>Campaign</div>' +
       (camp ? `<div class=r style="align-items:center;gap:14px">${cFace(camp.driver, 58)}<div style="flex:1"><div class=h style="font-size:30px">Continue</div><div class=d>${DRIVERS[camp.driver].name} &middot; ${camp.car < 0 ? 'no car yet' : CAR_TYPES[camp.car].name} &middot; ${PLANETS[camp.planet].name}, ${divisionName(camp.ps[camp.planet])} &middot; race ${camp.track + 1} of ${CAMP_RACES}</div></div><span class=m>${money(camp.money)}</span></div>` : '<div class=d>No saved game yet</div>') +
       `<div class=r>${camp ? cBtn('cont', 'Continue', 'a', false, 'flex:1') : ''}${cBtn('scr:new', 'New game', camp ? '' : 'a', false, 'flex:1')}</div></div>`) + '</div></div>' +
       (newBuild ? `<div class=r style="align-items:center;padding:0 10px"><span class=d style="font-size:14px">A new version of the game is out</span>${cBtn('reload', 'Update', 'g', false, 'font-size:20px;min-height:0;padding:5px 16px 1px;margin:-6px 0')}</div>` :
@@ -565,7 +598,7 @@ function campDraw() {
     const L = raceCars(optPlanet), from = singleFrom(L);
     const car = (t) => `<div class="p col act ${t === optCar ? 'sel' : 'q'}" data-a="scar:${t}" style="width:200px;height:152px;padding:6px 6px 2px;gap:0;align-items:center;text-align:center">${campTh[t] ? `<img src="${campTh[t]}" alt="" style="width:100%;height:84px;object-fit:cover;border-radius:9px;display:block;margin-bottom:3px">` : ''}<div class=h style="font-size:22px">${CAR_TYPES[t].name}</div><div class=d style="font-size:12px;line-height:16px">${CAR_TYPES[t].note}</div></div>`;
     const pl = (k) => { return `<div class="col act" data-a="splp:${k}" style="flex:1;align-items:center;gap:13px">${planetIcon(k, 54, k === optPlanet)}<div class=h style="font-size:18px${k === optPlanet ? ';color:#ffd23f' : ''}">${PLANETS[k].name}</div></div>`; };
-    h = cTop('Single race', '<span class=d>One race as you set it: no money, no points</span>') + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class="p col" style="width:420px;gap:9px">' +
+    h = cTop('Single race', '<span class=d>One race as you set it: no money, no points</span>' + cBtn('opt', 'Options', '', false, 'font-size:20px;min-height:38px;padding:7px 16px 3px')) + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class="p col" style="width:420px;gap:9px">' +
       row('Driver', step('sd', cFace(optDriver, 44) + driverInfo)) + row('Difficulty', seg('slv', DIFFICULTY.map((_, i) => i), optLevel, DIFFICULTY.map(d => d.name))) +
       row('Laps', seg('sl', [1, 3, 5, 8], optLaps)) + row('Opponents', seg('sb', [0, 1, 2, 3, 4, 5, 7], optBots)) +
       '</div><div style="flex:1"></div><div class="p col" style="width:470px;gap:8px"><div class=k>Planet</div><div class=r style="gap:4px;padding:8px 0 0">' + PLANETS.map((x, k) => pl(k)).join('') + `</div><div class=d style="font-size:13px;min-height:34px">${stageOf(optPlanet).note}</div>` +
@@ -574,8 +607,7 @@ function campDraw() {
       '<div class=r style="gap:6px;padding:0 62px">' + PAINTS.map((q, k) => `<button data-a="sp:${k}" aria-label="Colour ${k + 1}" class=sw style="flex:1;height:26px;background:linear-gradient(155deg,rgba(255,255,255,.55) 0 16%,rgba(255,255,255,.12) 17% 46%,transparent 47%),${cPaint(k)};border-color:${k === optPaint ? '#ffd23f' : '#8690d0'}"></button>`).join('') + '</div></div>' +
       `<div class=r>${cBtn('exit', 'Main menu')}${cBtn('sgo', 'Start race', 'a', false, 'font-size:32px;padding:10px 44px 6px')}</div></div>`;
   } else if (s === 'opt') {
-    h = cTop('Options', '') + '<div class=r style="flex:1;min-height:0;align-items:flex-start"><div class=col style="width:200px;gap:8px">' + optTabs('text-align:left') + '</div><div class=col style="flex:1;min-width:0">' + optBody() +
-      `</div></div><div class=r style="justify-content:flex-end">${cBtn('optback', 'Back')}</div>`;
+    h = optScreen();
   } else if (s === 'pause') {
     h = cTop('Paused', campOn ? who() : '') + '<div class="p col" style="width:420px;margin:auto">' + cBtn('resume', 'Continue the race', 'a') + cBtn('opt', 'Options') +
       (campOn ? cBtn('giveup', 'Give up: last place', 'x') + '<div class=d style="font-size:14px;text-align:center">Giving up counts as the last place: no prize, no points, and the race is spent</div>' : cBtn('sgo', 'Start again') + cBtn('squit', 'Leave the race', 'x')) + '</div>';
@@ -628,15 +660,17 @@ function campDraw() {
   }
   const tp = $('tp'); if (tp.parentNode !== $('tph')) $('tph').appendChild(tp); // reuse circuit maps
   $('cg').innerHTML = h;
+  if (caret) { const field = $('mpn'); if (field && !field.disabled) { field.focus(); field.setSelectionRange(caret[0], caret[1]); } }
   if (optTab === 'tracks' && $('trackCompare')) compareTracks();
   if (s === 'single' || s === 'pl' || s === 'mpmake' || s === 'mproom' || s === 'mplist') mountPlanets($('cg'));
   if (s === 'single') $('sct').appendChild(tp);
 }
 // per screen: backdrop dim, car side
-const CAMP_DIM = { mp: 0.8, mpme: 0.8, mpmake: 0.8, mplist: 0.8, mproom: 0.35, main: 0.55, new: 0.8, res: 0.62, pl: 0.94, pause: 0.62, shop: 0.35, pad: 0.22, gar: 0.15, single: 0.15, opt: 0.8 }, CAMP_OFF = { gar: -0.2, pad: 0.02, shop: 0.3, single: 0.02 };
-let optTab = 'detail', optLevel = localLevel(+kept('scrapLevel', DEFAULT_LEVEL)); // single race difficulty 0..2
+const CAMP_DIM = { mp: 0.8, mpme: 0.8, mpmake: 0.8, mplist: 0.8, mproom: 0.35, mpopt: 0.8, main: 0.55, new: 0.8, res: 0.62, pl: 0.94, pause: 0.62, shop: 0.35, pad: 0.22, gar: 0.15, single: 0.15, opt: 0.8 }, CAMP_OFF = { gar: -0.2, pad: 0.02, shop: 0.3, single: 0.02 };
+let optTab = 'game', optLevel = localLevel(+kept('scrapLevel', DEFAULT_LEVEL)); // single race difficulty 0..2
+const campDim = () => { $('cb').style.opacity = camSee() >= 0 ? 0.12 : CAMP_DIM[campScr]; };
 function campShow(scr) {
-  campScr = scr; mainSee = keyNote = ''; keyWait = null; body.className = 'k'; $('cb').style.opacity = CAMP_DIM[scr]; orbOff = CAMP_OFF[scr] === undefined ? 0.2 : CAMP_OFF[scr];
+  campScr = scr; mainSee = keyNote = ''; keyWait = null; body.className = 'k'; campDim(); orbOff = CAMP_OFF[scr] === undefined ? 0.2 : CAMP_OFF[scr];
   if (scr === 'pad' || scr === 'pl' || scr === 'gar' || scr === 'single') campThumbsSoon(scr);
   const stage = $('cg');
   stage.dataset.screen = scr;
@@ -656,11 +690,14 @@ async function campAct(a) {
   const [k, v, w] = a.split(':');
   if (k.startsWith('mp')) return mpAct(k, v, w);
   if (k === 'scr') { if (v === 'gar') { campSee = campCars().includes(camp.car) ? camp.car : 0; await campView(campSee); campThumbs(); } if (v === 'shop') campMsg = ''; if (v === 'new') { campDr = optDriver; campLv = DEFAULT_LEVEL; } campShow(v); return; }
-  if (k === 'credits' || (k === 'opt' && campScr === 'main')) { mainSee = mainSee === k || (mainSee === 'install' && v !== 'back') ? '' : k; keyWait = null; keyNote = ''; campDraw(); return; }
+  if (k === 'credits') { mainSee = mainSee === k || (mainSee === 'install' && v !== 'back') ? '' : k; keyWait = null; keyNote = ''; campDraw(); return; }
   if (k === 'install') return installAct(v);
   if (k === 'reload') { location.replace(location.pathname + (QS.has('app') ? '?app&fresh' : '?fresh')); return; }
-  if (k === 'opt') { campShow('opt'); return; }
-  if (k === 'optback') { campShow('pause'); return; }
+  if (k === 'opt') { optFrom = campScr === 'single' || campScr === 'main' ? campScr : 'pause'; campShow('opt'); return; }
+  if (k === 'camv') { optCam = +v; keep('scrapCam', optCam); campDraw(); return; }
+  if (k === 'foes') { optFoes = v === '1'; keep('scrapFoes', v); campDraw(); return; }
+  if (k === 'resetCam') { for (const f in camFields) if (camFields[f][1] === optCam) camSet[f] = CAM_DEFAULT[f]; keep('scrapCamSet', JSON.stringify(camSet)); campDraw(); return; }
+  if (k === 'optback') { campShow(campScr !== 'mpopt' ? optFrom : mpBack === 'mproom' && !mpRoom ? 'mp' : mpBack); return; }
   if (k === 'resetTracks') {
     for (const key of Object.keys(trackFields)) {
       trackOffsets[key] = TRACK_DEFAULT[key];
@@ -673,11 +710,39 @@ async function campAct(a) {
     keep('scrapBotOffsets', JSON.stringify(botOffsets));
     campDraw(); return;
   }
-  if (k === 'lvd') { keep('scrapLv', v); campDraw(); return; }
-  if (k === 'upd') { keep('scrapUp', v); campDraw(); return; }
-  if (k === 'apply') { keep('scrapBoot', '0'); location.reload(); return; }
+  if (k === 'fps') { frameLimit(+v); gfxFpsOwn = true; campDraw(); return; }
+  if (k === 'gfx') {
+    gfxNotice = '';
+    if (v === 'lv') { gfxPick = gfxPreset(+w); gfxFpsOwn = false; }
+    else gfxPick[v] = +w;
+    campDraw(); return;
+  }
+  if (k === 'apply') {
+    if (gfxBusy || !gfxChanged()) return;
+    if (!gfxReload()) {
+      const pick = { ...gfxPick };
+      gfxBusy = true; gfxNotice = ''; campDraw();
+      try {
+        const was = gfxActive.lv;
+        await sceneGraphics(pick);
+        gfxSave(pick); gfxPresetFps(pick.lv, was);
+      } catch (err) {
+        console.warn('Graphics settings', err);
+        gfxNotice = 'Could not apply settings. Try again.';
+      } finally {
+        gfxBusy = false;
+        if ($('cg').querySelector('.gfx')) campDraw();
+      }
+      return;
+    }
+    gfxPresetFps(gfxPick.lv, gfxActive.lv); gfxSave(gfxPick);
+    const url = new URL(location.href);
+    for (const key of ['lv','up','fsr','ash','ribs','caps','teeth','rime']) url.searchParams.delete(key);
+    if (url.href === location.href) location.reload(); else location.replace(url.href);
+    return;
+  }
   if (k === 'keys') { keysAct(v, w, ...a.split(':').slice(3)); return; }
-  if (k === 'otab') { optTab = v; keyWait = null; keyNote = ''; campDraw(); return; }
+  if (k === 'otab') { optTab = v; keyWait = null; keyNote = ''; campDim(); campDraw(); return; }
   if (k === 'snd') { if (optSound !== (v === '1')) $('os').onclick(); campDraw(); return; }
   if (k === 'sd') { $(+v < 0 ? 'd0' : 'd1').onclick(); campDraw(); return; }
   if (k === 'sc') { const L = raceCars(optPlanet); carFrom = (singleFrom(L) + +v + L.length) % L.length; campDraw(); return; }
@@ -722,6 +787,23 @@ async function campAct(a) {
 }
 $('cg').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && b.dataset.a) campAct(b.dataset.a); });
 $('cg').addEventListener('input', (e) => {
+  const setting = e.target.dataset.gfx;
+  if (setting) {
+    gfxPick[setting] = e.target.valueAsNumber;
+    e.target.setAttribute('aria-valuetext', gfxValue(setting) + '%');
+    e.target.closest('.gfxRow').querySelector('output').value = gfxValue(setting) + '%';
+    const panel = e.target.closest('.gfx');
+    if (setting === 'scale') panel.querySelector('[data-a="gfx:scale:0"]').classList.remove('on');
+    panel.querySelector('[data-a="apply"]').disabled = gfxBusy || !gfxChanged();
+    return;
+  }
+  const view = e.target.dataset.cam;
+  if (Object.hasOwn(camFields, view)) {
+    camSet[view] = e.target.valueAsNumber;
+    keep('scrapCamSet', JSON.stringify(camSet));
+    e.target.closest('label').querySelector('output').innerHTML = camValue(view);
+    return;
+  }
   const field = e.target.dataset.track;
   if (Object.hasOwn(trackFields, field)) {
     trackOffsets[field] = e.target.valueAsNumber;

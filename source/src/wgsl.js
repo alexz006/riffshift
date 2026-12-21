@@ -7,7 +7,7 @@ struct Frame {
   sun: vec4f,     /* sun direction, w: 1 with shadow map */
   sunCol: vec4f,  /* sun light, w: shadow texel */
   fog: vec4f,     /* haze density per m, exposure, glow, start lights (0..5 red, 6 green) */
-  trk: vec4f,     /* lap length, pad count, dust reference height, road half width */
+  trk: vec4f,     /* lap length, pad count, unused, road half width */
   jmp: array<vec4f, 2>, /* four jumps: rise start and lip, m from start */
   hor: vec4f, zen: vec4f, /* sky at horizon and zenith */
   soil: vec4f,    /* land tint; w: NeoMojara basin */
@@ -16,6 +16,7 @@ struct Frame {
   pdeep: vec4f,   /* deep mist colour, max density per m */
   sty: vec4f,     /* x road style; y height where things under the road start to fade, z fade span m (0 off); w 1 at night */
   pads: array<vec4f, 8>,
+  detail: vec4f,  /* x: surface detail distance multiplier */
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var shT: texture_depth_2d;
@@ -89,29 +90,13 @@ fn panoTexL(b: vec2f, lod: f32) -> vec3f {
   return textureSampleLevel(paT2, paC, vec2f(u - 1., v), lod).rgb;
 }
 fn panoTex(b: vec2f) -> vec3f { return panoTexL(b, 0.); }
-/* Wind-sheared dust below the bottom of the cylindrical photo, sampled along the eye ray. */
-fn riftDust(d: vec3f, background: vec3f) -> vec3f {
-  let fade = smoothstep(.34,.62,-d.z);
-  if (fade <= 0.) { return background; }
-  let wind = vec2f(.026,-.008) * F.eye.w;
-  let ray = d.xy / -d.z;
-  let q = (F.eye.xy + ray * max(15., F.eye.z - F.trk.z + 101.)) * .012;
-  let swell = fbm(q - wind);
-  let p = q + vec2f(.8,2.1) * swell + ray * (.4 - swell) * .55;
-  let curl = fbm(p * 3.2 - wind * 4.);
-  let grain = fbm(p * 11. + 2. * curl - wind * 13.);
-  let density = smoothstep(.15,.83,.5*swell + .32*curl + .18*grain);
-  let dust = mix(vec3f(.105,.043,.023), vec3f(.52,.267,.113), density);
-  return mix(background, dust, fade);
-}
 fn skyPano(d: vec3f) -> vec3f {
   var b = panoUV(d);
   var c = panoTex(b);
   { let l = dot(c, vec3f(.3, .6, .1)); c *= 1.1 + 1.3 * l * l * l * l; } /* brighten highlights */
-  c = mix(skyBase(d), c, smoothstep(-.3, 0., b.y));
+  c = mix(skyBase(d), c, smoothstep(-.23562 / F.pano.z, 0., b.y));
   if (F.soil.w > .5) { return c; }
   let m = mist(d, 1700., 1.);
-  if (F.sty.x == 5.) { return riftDust(d, m.rgb + m.a * c); }
   return m.rgb + m.a * c;
 }
 fn sky(d: vec3f) -> vec3f {
@@ -129,29 +114,16 @@ fn sky(d: vec3f) -> vec3f {
   if (d.z < 0.) { c = mix(vec3f(.52, .27, .16) * F.soil.rgb, c, exp(d.z * 30.)); }
   return c;
 }
-/* NeoMojara: canyon light through a dust layer below the track. */
+/* NeoMojara: sand in the air low over the canyon floor. */
 fn canyonHaze(c: vec3f, d: vec3f, dist: f32) -> vec3f {
-  let b = panoUV(d);
-  if (F.soil.w > .5) {
-    let mid = F.eye.xyz + d * (.5 * dist);
-    let dust = (1. - smoothstep(0., 13., mid.z)) * vnoise(mid.xy * .022 + vec2f(F.eye.w * .13, 0.));
-    let air = mix(F.pfog.rgb, vec3f(.76,.44,.2), dust * .6);
-    return mix(c, air, 1. - exp(-max(0., dist - 16.) * F.fog.x * (.55 + dust)));
-  }
-  let uv = vec2f(b.x, clamp(b.y, F.pano.x - .06, F.pano.x + .26));
-  let local = .5 * panoTexL(uv, 5.) + .25 * (panoTexL(uv + vec2f(.012,.024), 5.) + panoTexL(uv - vec2f(.012,.024), 5.));
-  /* Limit the solar disc and bright sky on shaded rock. */
-  let light = local / (1. + 2. * dot(local, vec3f(.3,.6,.1)));
-  let air = mix(F.pfog.rgb * .46, light, .65);
   let mid = F.eye.xyz + d * (.5 * dist);
-  let layer = 1. - smoothstep(-30., 55., mid.z - F.trk.z);
-  let tau = max(dist - 18., 0.) * F.fog.x * (.48 + .65 * layer);
-  let m = mist(d, dist, 0.);
-  return m.rgb + m.a * mix(air, c, exp(-tau));
+  let dust = (1. - smoothstep(0., 13., mid.z)) * vnoise(mid.xy * .022 + vec2f(F.eye.w * .13, 0.));
+  let air = mix(F.pfog.rgb, vec3f(.76,.44,.2), dust * .6);
+  return mix(c, air, 1. - exp(-max(0., dist - 16.) * F.fog.x * (.55 + dust)));
 }
 fn haze(c: vec3f, wp: vec3f) -> vec3f {
   let v = wp - F.eye.xyz; let l = length(v);
-  if (F.pano.x > 0. && F.sty.x == 5.) { return canyonHaze(c, v / l, l); }
+  if (F.pano.x > 0. && F.soil.w > .5) { return canyonHaze(c, v / l, l); }
   var f = skyBase(v / l * vec3f(1., 1., .25)); let k = exp(-l * F.fog.x);
   /* panorama haze and abyss mist */
   if (F.pano.x > 0.) { let m = mist(v / l, l, 0.); var cc = mix(F.pfog.rgb, c, k); if (F.sty.z > 0.) { cc = mix(cc, mix(F.pfog.rgb, F.pdeep.rgb, .45), .93 * smoothstep(0., F.sty.z, F.sty.y - wp.z)); } return m.rgb + m.a * cc; }
@@ -165,7 +137,7 @@ fn shadow(wp: vec3f, n: vec3f) -> f32 {
   if (p.z <= 0. || p.z >= 1.) { return 1.; }
   var s = 0.;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { s += textureSampleCompareLevel(shT, shS, uv + vec2f(f32(x), f32(y)) * F.sunCol.w * 1.2, p.z - .0002); } }
-  return mix(s / 9., 1., smoothstep(.9, 1., e));
+  return mix(s / 9., 1., smoothstep(select(.9, .55, F.soil.w > .5), 1., e));
 }
 /* surface lighting: sun with shadow, sky and ground ambient, sky reflection */
 fn lit(alb: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, sh: f32, ao: f32) -> vec3f {
@@ -204,19 +176,62 @@ struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
   return vec4f(sky(normalize(b.xyz / b.w - a.xyz / a.w)), 1.);
 }`;
 
+// Wind over the same sand on the road and in the surrounding basin.
+const OCHRE_SAND_WGSL = /*wgsl*/`
+fn ochreGrain(p: vec2f, fine: f32) -> f32 {
+  return mix(.5, vnoise(p * 9.) * .5 + vnoise(p * 31.) * .5, fine);
+}
+fn ochreRipples(p: vec2f, pm: f32) -> vec2f {
+  let phase = (p.x * .8 + p.y * .6 + 3.4 * vnoise(p * .17) + 1.2 * vnoise(p * .6 + 9.)) * 6.5;
+  let strength = (1. - smoothstep(.03, .14, pm)) * smoothstep(.2, .65, vnoise(p * .23 + 3.));
+  return vec2f(sin(phase), cos(phase)) * strength;
+}
+fn ochreSand(p: vec2f, grain: f32, ripple: f32) -> vec3f {
+  let tint = vnoise(p * 2.3 + 4.) * .6 + vnoise(p * .37) * .4;
+  return mix(vec3f(.42, .18, .07), vec3f(.56, .26, .105), tint) * (.85 + .3 * grain) * (1. + .1 * ripple);
+}
+`;
+
 // ---- terrain
-const TERRAIN_WGSL = FRAME_WGSL + /*wgsl*/`
-struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f };
-@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f) -> VO { return VO(F.vp * vec4f(p, 1.), p, n); }
+const TERRAIN_WGSL = FRAME_WGSL + OCHRE_SAND_WGSL + /*wgsl*/`
+const basinDetail = ${2 - gfxActive.terrain};
+struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) @interpolate(flat) stone: u32 };
+@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @builtin(vertex_index) id: u32) -> VO {
+  /* groundMesh appends outcrops after the regular terrain grid. */
+  return VO(F.vp * vec4f(p, 1.), p, n, select(0u, 1u, id >= ${(TERR_N + 1) ** 2}u));
+}
+/* World-space bedding, mineral tint and shallow relief, continuous across faces. */
+fn sandstone(w: vec3f, footprint: f32) -> vec4f {
+  let wear = n3(w * .65);
+  let chips = (n3(w * 3.7) - .5) * (1. - smoothstep(.06,.48,footprint));
+  let h = w.z + dot(w.xy, vec2f(.052,-.026)) + .23 * wear + .06 * chips;
+  let bed = mix(vnoise(vec2f(h * 1.65, 5.2)), .5, smoothstep(.16,.88,footprint));
+  let fine = 1. - smoothstep(.015,.19,footprint);
+  let flakes = (n3(vec3f(w.xy * 2.4, h * 14.)) - .5) * fine;
+  let grit = (n3(w * 27.) - .5) * (1. - smoothstep(.005,.08,footprint));
+  let fissure = n3(w * vec3f(1.13,1.13,.27) + .3 * wear + .14 * chips);
+  let joint = abs(fissure - .48 + .034 * flakes);
+  let split = (1. - smoothstep(.002,.041 + footprint * .1,joint)) * smoothstep(.3,.72,wear + .25 * chips) * (1. - smoothstep(.05,.25,footprint));
+  let seam = (1. - smoothstep(.012,.085,abs(bed - .36 + .05 * flakes))) * smoothstep(.24,.68,wear) * fine;
+  let shade = .91 + chips * .38 + flakes * .44 + grit * .42 - .5 * split - .48 * seam + .19 * fissure;
+  let color = mix(vec3f(.105,.029,.016), vec3f(.365,.137,.064), .56 * bed + .44 * wear);
+  let relief = .12 * wear + .055 * bed + .05 * chips + .021 * flakes + .006 * grit - .034 * split - .021 * seam;
+  return vec4f(color * max(.18,shade), relief);
+}
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp); let dist = distance(F.eye.xyz, i.wp);
   let p = i.wp.xy;
   /* sand flat, rock steep */
   let big = fbm(p * .012); let fine = fbm(p * .35);
-  let near = 1. - smoothstep(40., 160., dist);
+  let near = 1. - smoothstep(40., 160., dist / F.detail.x);
   /* near sand ripples */
   let rp = p * mat2x2f(.8, -.6, .6, .8) + vec2f(fbm(p * .05) * 9., 0.);
-  let rip = sin(rp.x * 3.1) * near * .09;
+  var rip = sin(rp.x * 3.1) * near * .09;
+  if (F.soil.w > .5) {
+    let phase = rp.x * 10. + 4. * vnoise(p * .45);
+    let fade = (1. - smoothstep(1., 3., fwidth(phase))) * (1. - smoothstep(8., 42., dist / F.detail.x));
+    rip = sin(phase) * fade * .035;
+  }
   let steep = 1. - smoothstep(.62, .80, n.z);
   if (F.soil.w > .5) {
     let face = normalize(cross(dpdy(i.wp), dpdx(i.wp)));
@@ -224,20 +239,70 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   }
   n = normalize(n + vec3f(.8, -.6, 0.) * rip * (1. - steep) + vec3f(vnoise(p * 2.1) - .5, vnoise(p * 2.1 + 31.) - .5, 0.) * .22 * near);
   let sand = mix(vec3f(.52, .25, .13), vec3f(.70, .40, .21), big) * (.86 + .28 * fine);
-  let band = mix(.5, .5 + .5 * sin(i.wp.z * .9 + fbm(p * .03) * 9.), 1. - smoothstep(150., 500., dist));
+  let band = mix(.5, .5 + .5 * sin(i.wp.z * .9 + fbm(p * .03) * 9.), 1. - smoothstep(150., 500., dist / F.detail.x));
   let rock = mix(vec3f(.27, .12, .085), vec3f(.48, .22, .13), band) * (.75 + .5 * fine);
   var alb = mix(sand, rock, steep) * F.soil.rgb;
+  var rough = .95;
+  if (F.soil.w > .5) {
+    let footprint = max(length(dpdx(p)), length(dpdy(p)));
+    let detail = 1. - smoothstep(.05, .22, footprint);
+    let wave = ochreRipples(p, footprint);
+    let base = ochreSand(p, ochreGrain(p, detail), wave.x);
+    alb = mix(base * (1. + .14 * (big - .5)), rock * F.soil.rgb, steep);
+    n = normalize(n + vec3f(.8,.6,0.) * wave.y * .2 * (1. - steep));
+    rough = .92;
+  }
   /* scattered stones */
   let st = smoothstep(.84, .9, vnoise(p * 3.3)) * near; alb = mix(alb, vec3f(.24, .13, .09), st * .5);
+  if (basinDetail > 0 && F.soil.w > .5) {
+    /* Vary the sediment seams in world space, including on vertical cuts. */
+    let q = vec2f(dot(p, vec2f(.71,.64)), i.wp.z);
+    let erosion = fbm(q * vec2f(.48, .17) + big * 4.);
+    let seam = q.y + big * 4. + erosion * .9;
+    let bed = .5 + .5 * sin(seam * 2.8 + sin(seam * .65));
+    let ledge = smoothstep(.65,.94,bed) * (1. - smoothstep(85.,250.,dist / F.detail.x));
+    let stone = mix(vec3f(.32,.115,.058), vec3f(.68,.35,.19), erosion + ledge * .24);
+    alb = mix(alb, stone, steep * .78);
+    alb *= 1. + (erosion - .5) * .46 * steep;
+    let phase = rp.x * 19. + fine * 5.;
+    let ripple = sin(phase) * (1. - smoothstep(1., 3., fwidth(phase))) * (1. - smoothstep(5.,24.,dist / F.detail.x));
+    n = normalize(n + vec3f(.8,-.6,0.) * ripple * .025 * (1. - steep));
+    if (basinDetail == 2) {
+      let grain = vnoise(q * vec2f(3.1, 8.) + erosion * 6.);
+      let cracks = 1. - smoothstep(.015,.085,abs(vnoise(q * vec2f(1.3,.46) + grain * .11) - .48));
+      let close = 1. - smoothstep(20.,76.,dist / F.detail.x);
+      alb *= 1. + close * mix((vnoise(p * 6.) - .5) * .18, (grain - .5) * .34 - cracks * .23, steep);
+      n = normalize(n + vec3f(0.,0.,(grain - .5) * .33 * steep * close));
+    }
+  }
+  if (basinDetail == 2 && F.soil.w > .5) {
+    let dx = dpdx(i.wp); let dy = dpdy(i.wp);
+    if (i.stone == 1u) {
+      /* Area is less sensitive to grazing angles than the longest pixel axis. */
+      let footprint = sqrt(length(cross(dx,dy))) / F.detail.x;
+      let mat = sandstone(i.wp, footprint);
+      let base = normalize(i.n);
+      let face = normalize(cross(dy,dx));
+      n = normalize(mix(base, face * sign(dot(face,base)), .54));
+      let relief = 1. - smoothstep(.035,.56,footprint);
+      if (relief > 0.) {
+        let dh = vec2f(sandstone(i.wp + dx, footprint).a, sandstone(i.wp + dy, footprint).a) - mat.a;
+        let a = cross(dy,n); let b = cross(n,dx);
+        let det = dot(dx,a);
+        let slope = (dh.x * a + dh.y * b) * sign(det) / max(abs(det), .0000001);
+        n = normalize(n - slope * relief / max(1.,length(slope)));
+      }
+      let light = lit(mat.rgb, n, v, .91, 0., shadow(i.wp,n), 1.);
+      return vec4f(haze(light + mat.rgb * vec3f(.24,.17,.12), i.wp), 1.);
+    }
+  }
   let sh = shadow(i.wp, n);
-  var c = lit(alb, n, v, mix(.95, .8, steep), 0., sh, 1.);
+  var c = lit(alb, n, v, mix(rough, .8, steep), 0., sh, 1.);
   if (F.soil.w > .5 && F.pano.x > 0.) {
     let strata = .5 + .5 * sin(i.wp.z * 5. + big * 14. + fine * 1.4);
-    c *= mix(vec3f(.72,.83,1.08), vec3f(.66,.53,.58) * (.8 + .26 * strata), steep);
+    c *= mix(vec3f(1.), vec3f(.66,.53,.58) * (.8 + .26 * strata), steep);
     c *= .38 + .62 * smoothstep(-16., -2., i.wp.z);
-    let ground = haze(c, i.wp);
-    if (dist < 170.) { return vec4f(ground, 1.); }
-    return vec4f(mix(ground, skyPano(-v), smoothstep(170., 410., dist)), 1.);
+    if (basinDetail > 0) { c += alb * vec3f(.19,.135,.11) * steep; }
   }
   return vec4f(haze(c, i.wp), 1.);
 }`;
@@ -300,7 +365,7 @@ fn ashCover(p: vec2f,x: f32,s: f32,hw: f32,wear: f32,fine: f32,crossing: f32) ->
 }`;
 
 // ---- road
-const ROAD_WGSL = FRAME_WGSL + LOOSE_WGSL + /*wgsl*/`
+const ROAD_WGSL = FRAME_WGSL + LOOSE_WGSL + OCHRE_SAND_WGSL + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f };
 /* uvk: across -1..1, m from start, curvature. wm: half width, 1 at crossings */
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f) -> VO { return VO(F.vp * vec4f(p, 1.), p, n, uvk, wm); }
@@ -371,7 +436,7 @@ fn roadCinder(i: VO) -> vec4f {
   }
   alb = mix(alb, vec3f(.014, .012, .017) * (.8 + .4 * grain), ramp * .85 * (1. - joint * .5)); rough = mix(rough, .22, ramp * .8);
   glow = glow * (1. - ramp * .7) + max(arrow * 1.3, lip * 2.2);
-  let near = 1. - smoothstep(25., 90., dist);
+  let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .035 * near + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * .1 * near);
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(1., .34, .05) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(1., .6, .24) * pale * .5;
@@ -394,7 +459,7 @@ fn roadBrine(i: VO) -> vec4f {
   let px = max(fwidth(x), .002); let ps = max(fwidth(s), .002); let pw = max(px, ps);
   let p = i.wp.xy;
   let grain = vnoise(p * 9.) * .5 + vnoise(p * 31.) * .5;
-  let far = smoothstep(40., 120., dist);
+  let far = smoothstep(40., 120., dist / F.detail.x);
   /* clear and milky ice */
   let deep = smoothstep(.3, .52, fbm(p * .07 + 19.));
   var alb = mix(vec3f(.25, .32, .36), vec3f(.06, .14, .2), deep) * (.88 + .24 * grain);
@@ -402,7 +467,7 @@ fn roadBrine(i: VO) -> vec4f {
   let pj = p + (vec2f(vnoise(p * 1.3), vnoise(p * 1.3 + 9.)) - .5) * .12;
   let d1 = icecr(pj, 7., 3.); let d2 = min(icecr(pj, 2.6, 41.), icecr(pj, 4.3, 77.));
   let big = (1. - smoothstep(.018, .032 + pw * .6, d1)) * (1. - far * .6);
-  let fine = (1. - smoothstep(.005, .014 + pw * .6, d2)) * (1. - smoothstep(25., 70., dist)) * .6;
+  let fine = (1. - smoothstep(.005, .014 + pw * .6, d2)) * (1. - smoothstep(25., 70., dist / F.detail.x)) * .6;
   /* pale band under cracks */
   let under = (1. - smoothstep(0., .4, d1)) * (.25 + deep * .3);
   alb = mix(alb, vec3f(.34, .44, .5), under);
@@ -447,7 +512,7 @@ fn roadBrine(i: VO) -> vec4f {
   }
   alb = mix(alb, vec3f(.025, .07, .11) * (.8 + .4 * grain), ramp * .9); rough = mix(rough, .07, ramp * .9);
   glow = glow * (1. - ramp * .7) + max(arrow * 1.3, lip * 2.2);
-  let near = 1. - smoothstep(25., 90., dist);
+  let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * (.015 + .1 * max(frost, dust)) * near);
   let sh = shadow(i.wp, n);
   var c = lit(iceTone(alb), n, v, rough, 0., sh, 1.) + vec3f(.1, .7, 1.) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(.55, .9, 1.) * pale * .9;
@@ -533,7 +598,7 @@ fn roadOchre(i: VO) -> vec4f {
   let hw = i.wm.x; let x = i.uvk.x * hw; let s = i.uvk.y; let len = F.trk.x;
   let px = max(fwidth(x), .002); let ps = max(fwidth(s), .002); let pm = max(px, ps); let p = i.wp.xy;
   let fine = 1. - smoothstep(.05, .22, min(px, ps));
-  let grain = mix(.5, vnoise(p * 9.) * .5 + vnoise(p * 31.) * .5, fine);
+  let grain = ochreGrain(p, fine);
   /* fused slabs: cells closed round the lap */
   let nc = max(1., floor(len / 4.4)); let g = vec2f(x / 4.4, s / (len / nc)); let gi = floor(g); let gf = g - gi;
   var d1 = 9.; var d2 = 9.; var cid = vec2f(0.);
@@ -549,13 +614,13 @@ fn roadOchre(i: VO) -> vec4f {
   let sf = sand.x; let tongue = sand.y; let drift = sand.z;
 
   /* ripples across the wind */
-  let ru = (p.x * .8 + p.y * .6 + 3.4 * vnoise(p * .17) + 1.2 * vnoise(p * .6 + 9.)) * 6.5; let rf = 1. - smoothstep(.03, .14, pm); let rip = sin(ru) * rf * smoothstep(.2, .65, vnoise(p * .23 + 3.));
+  let wave = ochreRipples(p, pm);
   var alb = mix(vec3f(.085, .04, .026), vec3f(.15, .075, .045), r1) * (.8 + .4 * grain);
   alb *= 1. + .2 * sin(sqrt(d1) * 30. + r2 * 20.) * fine * smoothstep(.3, .7, r2);
   alb = mix(alb, vec3f(.17, .09, .055), wear * .4);
   var rough = mix(.3, .5, r2) + wear * .15;
   let cover = max(max(joint * .9, tongue * .94), drift);
-  let sandc = mix(vec3f(.42, .18, .07), vec3f(.56, .26, .105), vnoise(p * 2.3 + 4.) * .6 + vnoise(p * .37) * .4) * (.85 + .3 * grain) * (1. + .1 * rip * tongue);
+  let sandc = ochreSand(p, grain, wave.x * tongue);
   /* shade under the sand's rim */
   alb *= 1. - .3 * smoothstep(.26, .36, sf) * (1. - tongue);
   alb = mix(alb, sandc, cover); rough = mix(rough, .92, cover);
@@ -589,7 +654,7 @@ fn roadOchre(i: VO) -> vec4f {
   alb = mix(alb, vec3f(.4, .27, .17) * (.85 + .3 * grain), ramp * .8); rough = mix(rough, .7, ramp * .8);
   glow = glow * (1. - ramp * .7) + max(arrow * 1.2, lip * 2.);
   let flat = (1. - cover) * (1. - kerb);
-  n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .06 * fine * flat + vec3f(vnoise(p * 12.) - .5, vnoise(p * 12. + 13.) - .5, 0.) * .14 * (1. - flat) * fine + vec3f(.8, .6, 0.) * cos(ru) * .2 * tongue * rf * smoothstep(.2, .65, vnoise(p * .23 + 3.)));
+  n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .06 * fine * flat + vec3f(vnoise(p * 12.) - .5, vnoise(p * 12. + 13.) - .5, 0.) * .14 * (1. - flat) * fine + vec3f(.8, .6, 0.) * wave.y * .2 * tongue);
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(1., .48, .1) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2));
   return vec4f(haze(c, i.wp), 1.);
@@ -746,7 +811,7 @@ fn roadBase(i: VO) -> vec4f {
   alb = mix(alb, vec3f(.86, .58, .05), max(arrow * .5, lip) * (.5 + .4 * wear));
   rough = mix(rough, .55, max(paint, max(kerb, chk)) * .8);
   /* surface bumps */
-  let near = 1. - smoothstep(25., 90., dist);
+  let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * .16 * near);
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.);
@@ -796,10 +861,10 @@ fn wallCinder(i: VO) -> vec4f {
   /* facets above road level, columns below */
   let fc = select(h / 6.5 + vnoise(vec2f(s * .9, 2.)) * 3., s / 1.1 + h * .45, h >= 0.); let fi = floor(fc); let fr = fract(fc);
   let r1 = vnoise(vec2f(fi * 3.7, 1.3 + s * step(h, 0.))); let r2 = vnoise(vec2f(fi * 5.1, 8.9));
-  let g = mix(vnoise(i.wp.xy * 2.1 + i.wp.z * 3.3) * .5 + vnoise(i.wp.xy * 9. + i.wp.z * 14.) * .5, .5, smoothstep(30., 110., dist));
+  let g = mix(vnoise(i.wp.xy * 2.1 + i.wp.z * 3.3) * .5 + vnoise(i.wp.xy * 9. + i.wp.z * 14.) * .5, .5, smoothstep(30., 110., dist / F.detail.x));
   n = normalize(n + vec3f(r1 - .5, r2 - .5, (r1 - r2) * .5) * .5 * up);
   var alb = mix(vec3f(.026, .022, .030), vec3f(.075, .045, .036), mix(.4, r1, mix(.35, 1., up))) * (.7 + .6 * g);
-  alb *= 1. - .6 * (1. - smoothstep(0., .04 + .002 * dist * (1. - up), min(fr, 1. - fr))) * mix(1. - smoothstep(60., 160., dist), 1., up);
+  alb *= 1. - .6 * (1. - smoothstep(0., .04 + .002 * dist * (1. - up), min(fr, 1. - fr))) * mix(1. - smoothstep(60., 160., dist / F.detail.x), 1., up);
   alb = mix(alb, vec3f(.30, .17, .10), (1. - smoothstep(0., .35, h)) * .6 * up);
   let seam = (1. - smoothstep(.02, .05, abs(h - .42))) * up * (1. - step(.5, i.wm.x));
   let bend = smoothstep(.006, .012, i.uvk.z);
@@ -820,13 +885,13 @@ fn wallBrine(i: VO) -> vec4f {
   let up = step(0., h); let dist = distance(F.eye.xyz, i.wp);
   let fc = s / 2.3 + h * .3; let fi = floor(fc); let fr = fract(fc);
   let r1 = vnoise(vec2f(fi * 3.7, 1.3)); let r2 = vnoise(vec2f(fi * 5.1, 8.9));
-  let g = mix(vnoise(i.wp.xy * 2.1 + i.wp.z * 3.3) * .5 + vnoise(i.wp.xy * 9. + i.wp.z * 14.) * .5, .5, smoothstep(30., 110., dist));
+  let g = mix(vnoise(i.wp.xy * 2.1 + i.wp.z * 3.3) * .5 + vnoise(i.wp.xy * 9. + i.wp.z * 14.) * .5, .5, smoothstep(30., 110., dist / F.detail.x));
   n = normalize(n + vec3f(r1 - .5, r2 - .5, (r1 - r2) * .5) * .3 * up);
   let clear = smoothstep(.35, .68, n3(i.wp * vec3f(.3, .3, .16) + 4.));
   var alb = mix(vec3f(.5, .62, .67), vec3f(.2, .38, .46), clear) * (.86 + .28 * g);
   /* white breaks, large and near small */
   let b1 = 1. - smoothstep(.004, .012 + dist * .0003, abs(n3(i.wp * vec3f(.42, .42, .2) + 12.) - .5));
-  let b2 = (1. - smoothstep(.004, .02, abs(n3(i.wp * vec3f(1.5, 1.5, .7) + 31.) - .5))) * (1. - smoothstep(20., 70., dist)) * .5;
+  let b2 = (1. - smoothstep(.004, .02, abs(n3(i.wp * vec3f(1.5, 1.5, .7) + 31.) - .5))) * (1. - smoothstep(20., 70., dist / F.detail.x)) * .5;
   alb = mix(alb, vec3f(.78, .86, .9), max(b1, b2));
   /* frozen run streaks */
   let run = smoothstep(.42, .72, vnoise(vec2f(s * 2.4 + i.wp.x * .7, h * .14 + 3.))) * max(1. - up, min(i.wm.x, 1.));
@@ -846,7 +911,7 @@ fn wallBrine(i: VO) -> vec4f {
   let lq = i.wp * vec3f(2.4, 2.4, 1.1); let l1 = n3(lq); let l2 = n3(lq * 2.7 + 5.); let lump = l1 * .65 + l2 * .35;
   let rcol = mix(vec3f(.42, .54, .62), vec3f(.8, .84, .87), smoothstep(.25, .62, lump));
   alb = mix(alb, rcol, rm);
-  n = normalize(mix(n, gn + (vec3f(n3(lq + vec3f(.37, 0., 0.)), n3(lq + vec3f(0., .37, 0.)), n3(lq + vec3f(0., 0., .37))) - l1) * 2.2 * (1. - smoothstep(40., 120., dist)), rm));
+  n = normalize(mix(n, gn + (vec3f(n3(lq + vec3f(.37, 0., 0.)), n3(lq + vec3f(0., .37, 0.)), n3(lq + vec3f(0., 0., .37))) - l1) * 2.2 * (1. - smoothstep(40., 120., dist / F.detail.x)), rm));
   /* pier crystal with flat breaks (wm.x 2) */
   let cx = step(1.5, i.wm.x) * step(i.wm.x, 2.5);
   let pa = dot(i.wp, vec3f(.22, .13, .97)) / 9. + s * .37; let pb = dot(i.wp, vec3f(-.5, .42, .76)) / 14. + s * .11; let pc = dot(i.wp, vec3f(.6, -.3, .2)) / 4.;
@@ -862,7 +927,7 @@ fn wallBrine(i: VO) -> vec4f {
   /* shaped ice crust (wm.x 3) */
   let rg = step(2.5, i.wm.x);
   let wq = i.wp * vec3f(3.1, 3.1, .45); let k1 = n3(wq); let k2 = n3(i.wp * vec3f(8.5, 8.5, 1.7) + 7.); let body = k1 * .6 + k2 * .4;
-  let gfade = 1. - smoothstep(35., 110., dist);
+  let gfade = 1. - smoothstep(35., 110., dist / F.detail.x);
   var gcol = mix(vec3f(.62, .71, .75), vec3f(.85, .88, .9), smoothstep(.2, .6, body)) * (.93 + .14 * g);
   /* layer lines */
   gcol *= 1. - .1 * smoothstep(.75, .95, vnoise(vec2f(h * 9. + vnoise(vec2f(s * .7, h)) * 2., s * .08))) * (1. - cap);
@@ -968,10 +1033,7 @@ fn wallOchre(i: VO) -> vec4f {
   alb *= mix(1., .4, und);
   let sh = shadow(i.wp, n);
   var c = lit(alb, n, v, mix(.82, .95, sand), 0., sh, mix(1., .45, max(seam, und))) + glowc;
-  let sink = smoothstep(12., 135., F.trk.z - w.z);
-  let stone = haze(c, i.wp);
-  if (pier > .5 && sink > 0. && F.pano.x > 0.) { return vec4f(mix(stone, skyPano(-v), sink), 1.); }
-  return vec4f(stone, 1.);
+  return vec4f(haze(c, i.wp), 1.);
 }
 fn wallAsh(i: VO) -> vec4f {
   let s = i.uvk.y; let h = i.uvk.x; let tm = F.eye.w; let w = i.wp;

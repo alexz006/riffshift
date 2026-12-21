@@ -56,7 +56,7 @@ const o = setup(); await o.start();
 // ---- settings
 {
   const a = await o.player('Maker'), errs = [];
-  for (const set of [{ len:-3 }, { len:4 }, { len:1.5 }, { wid:-3 }, { wid:3 }, { wid:'1' }, { bots: -2 }, { bots: 8 }, { bots: 1.5 }, { bots: false }, { laps: 2 }, { laps: '3' }, { players: 9 }, { players: 1 }, { players: 2.5 }, { planet: 6 }, { planet: -2 }, { level: 3 }, { level: -1 }, { open: 'yes' }, { open: 1 }]) { a.send({ t: 'create', ...set }); errs.push((await a.wait('err')).code); }
+  for (const set of [{ len:-6 }, { len:4 }, { len:1.5 }, { wid:-3 }, { wid:8 }, { wid:'1' }, { bots: -2 }, { bots: 8 }, { bots: 1.5 }, { bots: false }, { laps: 2 }, { laps: '3' }, { players: 9 }, { players: 1 }, { players: 2.5 }, { planet: 6 }, { planet: -2 }, { level: 3 }, { level: -1 }, { open: 'yes' }, { open: 1 }]) { a.send({ t: 'create', ...set }); errs.push((await a.wait('err')).code); }
   check(errs.every((e) => e === 'set') && o.net.stats().rooms === 0, 'settings outside the list make no room', `${errs.length} kinds`);
   a.send({ t: 'create', open: true, planet: 4, laps: 5, players: 3, level: 2, seed: 1, cars: 99, botRules: {} }); await o.until(() => a.room && a.room.code, 'room');
   check(JSON.stringify(a.room.set) === JSON.stringify({ ...S.TRACK_DEFAULT, open: true, planet: 4, laps: 5, players: 3, level: 2, bots: -1 }) && a.room.planet === 4 && a.room.seed === 735398854 && !a.room.quick, 'a room takes the listed settings; the server names the circuit', `seed ${a.room.seed}`);

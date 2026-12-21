@@ -54,7 +54,7 @@ async function raceNew(seed, isDemo) {
 
 // ---- camera: isometric, chase or drone
 const cam = { ex: 0, ey: 0, ez: 50, tx: 0, ty: 0, tz: 0, fov: 0.5 };
-let camSnap = true, camYaw = 0, camLx = 0, camLy = 0, camZoom = 0.5, demoCam = -1, demoFix = null, orbA = 2.5, orbP = 0.3, orbD = 9, orbOff = 0.2; // menu orbit view: mouse turns, wheel zooms
+let camSnap = true, camYaw = 0, camLx = 0, camLy = 0, camZoom = 0.5, demoCam = -1, demoFix = null, orbA = 2.5, orbP = 0.3, orbD = 9, orbOff = 0.2, camWas = -2; // menu orbit view: mouse turns, wheel zooms
 const carLift = new Float32Array(16); // per-car draw lift
 let finT = 0, finShot = -1, finCar = 0; const FIN_FLY = 2.5, FIN_CUT = 4.5; // time since finish, broadcast shot, fly-on time, shot length
 // lift a grounded car onto the drawn road, eased
@@ -71,12 +71,15 @@ function carSit(tr, cars, i, lift, snap, dt, d) {
     for (let w = 0; w < 4; w++) cars[q+w] = max(w < 2 ? WHEEL_TOP : stop, max(WHEEL_TOP, cars[q+w]) + rise);
   }
 }
+const CAM_TILT = atan2(52, 42 * sqrt(2));
 function camFrame(dt, cars, me) {
   const o = me * CAR_N, x = cars[o + C_PX], y = cars[o + C_PY], z = cars[o + C_PZ], qx = cars[o + C_QX], qy = cars[o + C_QY], qz = cars[o + C_QZ], qw = cars[o + C_QW];
   const fx = 1 - 2 * (qy * qy + qz * qz), fy = 2 * (qx * qy + qw * qz), yaw = atan2(fy, fx), vx = cars[o + C_VX], vy = cars[o + C_VY];
   const k = (r) => camSnap ? 1 : 1 - exp(-dt * r);
+  // the point over the bonnet, its height led by the climb rate
+  const fz = 2 * (qx * qz - qw * qy), hood = () => { const d = race.desc[me], a = 0.55 * d.hx, h = d.z0 + 0.8 * (d.z1 - d.z0) + 0.1; return [x + fx * a + 2 * (qx * qz + qw * qy) * h, y + fy * a + 2 * (qy * qz - qw * qx) * h, z + fz * a + (1 - 2 * (qx * qx + qy * qy)) * h + cars[o + C_VZ] / 6]; };
   if (demo) { const m = demoFix !== null ? demoFix : -1; if (m !== demoCam) { demoCam = m; camSnap = true; } }
-  const mode = demo ? demoCam : optCam;
+  const see = camSee(), mode = see >= 0 ? see : demo ? demoCam : optCam; if (mode !== camWas) { camWas = mode; camSnap = true; }
   // after the finish: fly on, then cycle broadcast drone shots
   const fin = !demo && mode >= 0 && cars[o + C_FIN] >= 0; if (fin) finT += dt; else { finT = 0; finShot = -1; }
   if (fin && finT > FIN_FLY) {
@@ -101,7 +104,8 @@ function camFrame(dt, cars, me) {
     cam.tx = x + camLx; cam.ty = y + camLy; cam.tz += (z - cam.tz) * k(4);
     // farther off at speed
     camZoom += (0.5 + min(hypot(vx, vy), 60) * 0.0035 - camZoom) * k(1.5);
-    cam.ex = cam.tx + 42 * camZoom; cam.ey = cam.ty + 42 * camZoom; cam.ez = cam.tz + 52 * camZoom; cam.fov = 0.56;
+    const rise = 52 * camSet.topH / 100 * camZoom, flat = rise / tan(CAM_TILT + camSet.topTilt * PI / 180) / sqrt(2);
+    cam.ex = cam.tx + flat; cam.ey = cam.ty + flat; cam.ez = cam.tz + rise; cam.fov = 0.56;
   } else if (mode === 2) {
     // drone: aims at a road point ahead of the car, lagging
     const sp = hypot(vx, vy), tr = track; let t = cars[o + C_TILE], want = yaw; if (t < 0) t = cars[o + C_HINT];
@@ -111,14 +115,17 @@ function camFrame(dt, cars, me) {
       const j = (i + 1) % tr.n, c = rest / tr.dl[i]; want = atan2(mix(tr.py[i], tr.py[j], c) - y, mix(tr.px[i], tr.px[j], c) - x);
     }
     let d = want - camYaw; d = atan2(sin(d), cos(d)); camYaw += d * k(2.4);
-    const back = 9.5 + sp * 0.06, cx = cos(camYaw), cy = sin(camYaw);
-    cam.ex += (x - cx * back - cam.ex) * k(5); cam.ey += (y - cy * back - cam.ey) * k(5); cam.ez += (z + 5.2 + sp * 0.025 - cam.ez) * k(3);
-    cam.tx += (x + cx * 7 - cam.tx) * k(9); cam.ty += (y + cy * 7 - cam.ty) * k(9); cam.tz += (z + 0.6 - cam.tz) * k(6); cam.fov = 0.82 + min(sp, 60) * 0.002;
+    // in the options the view stands where it trails at speed
+    const far = camSet.drone / 100, run = see >= 0 ? max(sp, 45) : sp, back = (9.5 + run * 0.06 + (see >= 0 ? run / 5 : 0)) * far, cx = cos(camYaw), cy = sin(camYaw), at = far ? null : hood(), lead = at ? 1 / 9 : 0;
+    if (at) { cam.ex = at[0]; cam.ey = at[1]; cam.ez += (at[2] - cam.ez) * k(6); }
+    else { const rate = k(5 / far); cam.ex += (x - cx * back - cam.ex) * rate; cam.ey += (y - cy * back - cam.ey) * rate; cam.ez += (z + (5.2 + run * 0.025) * camSet.droneH / 100 - cam.ez) * k(3); }
+    cam.tx += (x + cx * 7 + vx * lead - cam.tx) * k(9); cam.ty += (y + cy * 7 + vy * lead - cam.ty) * k(9); cam.tz += (z + 0.6 + (at ? fz * 7 : 0) - cam.tz) * k(6); cam.fov = 0.82 + min(run, 60) * 0.002;
   } else {
     let d = yaw - camYaw; d = atan2(sin(d), cos(d)); if (!(cars[o + C_CLUTCH] > 0) || camSnap) camYaw += d * k(5.5); // hold heading while the car slides
-    const sp = hypot(vx, vy), back = 7.6 + sp * 0.045, cx = cos(camYaw), cy = sin(camYaw);
-    cam.ex = x - cx * back; cam.ey = y - cy * back; cam.ez += (z + 3.0 - cam.ez) * k(6);
-    cam.tx = x + cx * 5; cam.ty = y + cy * 5; cam.tz += (z + 1.0 - cam.tz) * k(8); cam.fov = 0.95 + min(sp, 60) * 0.004;
+    const sp = hypot(vx, vy), back = (7.6 + sp * 0.045) * camSet.back / 100, cx = cos(camYaw), cy = sin(camYaw), at = back ? null : hood();
+    if (at) { cam.ex = at[0]; cam.ey = at[1]; cam.ez += (at[2] - cam.ez) * k(6); }
+    else { cam.ex = x - cx * back; cam.ey = y - cy * back; cam.ez += (z + 3.0 * camSet.backH / 100 - cam.ez) * k(6); }
+    cam.tx = x + cx * 5; cam.ty = y + cy * 5; cam.tz += (z + 1.0 + (at ? fz * 5 : 0) - cam.tz) * k(8); cam.fov = 0.95 + min(sp, 60) * 0.004;
   }
   camSnap = false;
 }
@@ -168,7 +175,7 @@ function netPreview(m) {
   if (m.phase === 'load' && mpMine()?.state === 'load') return;
   netBackdrop ??= { planet: netHome, seed: raceSeed };
   if (track.planet === m.planet && track.seed === m.seed) netWait(m, mpMine());
-  else return netLoad(m, () => demo && mpOn() && campScr === 'mproom' && mpRoom === m);
+  else return netLoad(m, () => demo && mpOn() && (campScr === 'mproom' || campScr === 'mpopt') && mpRoom === m);
 }
 function netFrame() {
   $('ld').className = 'on';
@@ -181,6 +188,7 @@ async function netLoad(m, live, home = false) {
   return track;
 }
 function netStart(m, tr) {
+  keyWait = null; keyNote = '';
   me = m.slot; track = tr; netScore = null; netFresh = true;
   race = raceMake({ track: tr, cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(netDesc), bots: m.bots, grid: m.grid, money: false });
   race.desc.forEach((d, i) => { d.driver = PILOTS[i % PILOTS.length]; }); // faces and voices only
@@ -335,7 +343,7 @@ $('go').onclick = () => held ? raceOn() : raceStart(); $('gn').onclick = raceSta
 $('ol').onchange = () => { optLaps = +$('ol').value; keep('scrapLaps', optLaps); };
 $('ob').onchange = () => { optBots = +$('ob').value; keep('scrapBots', optBots); raceNew(raceSeed, demo); };
 $('on').onclick = async () => { const s = (Math.random() * 2 ** 31) | 0; keep('scrapSeed', s); keep('scrapSet', s); optSeed = optSet = s; await raceNew(s, true); setShow(); };
-for (const b of document.querySelectorAll('#m [data-lv]')) b.onclick = () => { keep('scrapLv', b.dataset.lv); optMark(); };
+for (const b of document.querySelectorAll('#m [data-lv]')) b.onclick = () => { gfxSave(gfxPreset(+b.dataset.lv)); frameLimit(gfxFps(+b.dataset.lv), false); optMark(); };
 $('os').onclick = () => { optSound = !optSound; keep('scrapSound', optSound ? '1' : '0'); audioMute(!optSound); optMark(); };
 $('ap').onclick = () => { keep('scrapBoot', '0'); location.reload(); };
 // step driver, car, colour
@@ -378,4 +386,15 @@ keep('scrapBoot', '0'); // startup done
 campShow('main');
 offlineKeep();
 if (QS.has('trailer')) trailerOpen();
-if (!OFF) { const loop = (t) => { const dt = lastT ? (t - lastT) / 1000 : 0; lastT = t; if (!dead) gameFrame(dt); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+if (!OFF) {
+  const loop = (t) => {
+    frameSeen(t);
+    if (!dead && frameDue(t)) {
+      const dt = lastT ? (t - lastT) / 1000 : 0, scale = lastT ? dynFrame(t - lastT) : 0;
+      if (scale) sceneScale(scale);
+      lastT = t; gameFrame(dt);
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}

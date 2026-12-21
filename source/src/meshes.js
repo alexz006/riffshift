@@ -2709,7 +2709,6 @@ function gateMesh3(hw) {
   return m;
 }
 // Style 4 (ash) start gate: capped pumice towers, a span between, glass stalks and thickets (drops in lampMesh4)
-const MOJAVE_DUST_DEPTH = 7; // dust reference height below the lowest road
 // NeoMojara ring. Extrude a circular sector about the local X (racing) axis.
 function gateArc(m, a, b, r, R, x, X, colour, mat = 18) {
   const count = Math.ceil((b - a) * 32);
@@ -2995,7 +2994,7 @@ function wallMesh(tr, depth, style = 0) {
   const n = tr.n, q = tr.quad, v = [], ix = [], NF = 11;
   if (style === 4) depth = max(depth, 2.4); // thick body
   if (style === 5) depth = max(depth, 2.0);
-  const zg5 = style === 5 ? Math.min(...tr.pz) - MOJAVE_DUST_DEPTH : 0;
+  const zg5 = style === 5 ? Math.min(...tr.pz) - (PLANETS[tr.planet].key === 'ochre' ? 32 : 172) : 0;
   const prof = style === 6 ? [[0,0],[.15,.21],[.24,TRACK_WALL],[.24,TRACK_WALL],[.97,TRACK_WALL],[.97,TRACK_WALL],[1.32,-depth]] : style === 4 ? [[0, 0], [0.08, 0.3], [0.16, TRACK_WALL - 0.12], [0.16, TRACK_WALL - 0.12], [0.06, TRACK_WALL + 0.02], [0.22, TRACK_WALL + 0.2], [0.6, TRACK_WALL + 0.26], [1.0, TRACK_WALL + 0.14], [1.2, TRACK_WALL - 0.12], [1.08, TRACK_WALL - 0.42], [0.86, TRACK_WALL - 0.5], [0.86, TRACK_WALL - 0.5], [0.86, -1.35], [0.98, -1.5], [0.9, -depth]] : style === 5 ? [[0, 0], [0.12, 0.36], [0.3, TRACK_WALL], [0.3, TRACK_WALL], [1.05, TRACK_WALL - 0.04], [1.05, TRACK_WALL - 0.04], [1.3, -depth]] : style ? [[0, 0], [0.1, 0.34], [0.3, TRACK_WALL], [0.3, TRACK_WALL], [0.37, TRACK_WALL], [0.37, TRACK_WALL], [0.62, -depth]] : [[0, 0], [0.1, 0.3], [0.17, TRACK_WALL], [0.17, TRACK_WALL], [0.55, TRACK_WALL], [0.55, TRACK_WALL], [0.62, -depth]], P = prof.length, EX = prof[P - 1][0];
   const scale = wallScale(style), wallTop = TRACK_WALL * scale;
   // Keep the material coordinates of the inner lights and the size of the caps.
@@ -3409,11 +3408,11 @@ function wallMesh(tr, depth, style = 0) {
         // style 3: round stem with a bowl top, collars and three side pipes
         const S = style === 6 ? 8 : style === 5 ? 9 : style === 4 ? 20 : 14, Rt = max(R0, 4.2), RW = min(tr.w[k], 8.6) + (style === 5 ? 1.35 : 1.05), sd = tr.sd[k], top = (x, y) => { let b = k, bd = 1e9; for (let j = k - 10; j <= k + 10; j++) { const m = (j % n + n) % n, d = hypot(tr.px[m] - x, tr.py[m] - y); if (d < bd) { bd = d; b = m; } }
           const o = b * 12, lx = q[o + 3] - q[o], ly = q[o + 4] - q[o + 1], u = clamp(((x - q[o]) * lx + (y - q[o + 1]) * ly) / (lx * lx + ly * ly), 0, 1); return q[o + 2] + (q[o + 5] - q[o + 2]) * u - 0.3; };
-        // Stone shoulder above the rift, tapered into a shaft without a footing.
+        // Stone shoulder tapered into a shaft that ends under the ground.
         const rings = style === 6
           ? [[RW,0],[RW,-depth],[5.3,-depth-2],[5.3,-depth-3],[4,-depth-3.4],[4,-depth-4],[4.5,-depth-4.25],[4.5,-depth-5],[3.3,-depth-8],[3.3,-86]]
           : style === 5
-          ? [[RW, 0], [RW, -depth + .3], [RW * .84, -depth - .6], [4.1, -depth - 4], [3.2, -depth - 8], [2.8, zg5 - zt - 165]]
+          ? [[RW, 0], [RW, -depth + .3], [RW * .84, -depth - .6], [4.1, -depth - 4], [3.2, -depth - 8], [2.8, zg5 - zt]]
           : style === 4 ? [[RW, 0], [RW, -depth + 0.5], [RW * 0.97, -depth - 0.6], [RW * 0.8, -depth - 2.6], [RW * 0.55, -depth - 6], [3.3, -depth - 11], [2.7, -24], [3.1, -42], [3.7, -70], [3.1, -115]] : [[Rt, 0], [Rt * 0.86, -1.5], [Rt * 0.58, -3.6], [3.3, -5.6], [2.7, -7.6]]; // style 4: ribbed stem flaring into the road's body
         if (style === 3) for (const zc of [-9.5, -24, -44, -70, -110]) rings.push([2.6, zc + 1.0], [3.05, zc + 0.7], [3.05, zc - 0.7], [2.6, zc - 1.0]);
         if (style !== 5) rings.push([2.6, -300], [3.4, zb - zt]);
@@ -3501,12 +3500,6 @@ function mojaveLand(tr, H, N, cell) {
         const d = sqrt(dx * dx + dy * dy) - w;
         if (d >= 60) continue;
         clear[a] = min(clear[a], d);
-        if (tr.gap[k] & 4) {
-          // Carve across the full width, including the second leap of a pair.
-          const along = (u - x) * tr.dx[k] + (v - y) * tr.dy[k];
-          const edge = max(-along, along - tr.dl[k], (abs(trackSide(tr, k, u, v)) - w - 13) * .55);
-          if (edge < 16) cap[a] = min(cap[a], tr.pz[k] - (21 + 5 * landN(u / 7, v / 7)) * (1 - sstep(1, 16, edge)));
-        }
         const side = clamp(trackSide(tr, k, u, v), -w - 1, w + 1);
         const z = mix(tr.pz[k], tr.pz[b], t) - side * sin(mix(tr.bank[k], tr.bank[b], t));
         const bridge = tr.deck[k] && tr.deck[b];
@@ -3522,11 +3515,43 @@ function mojaveLand(tr, H, N, cell) {
     const a = j * (N + 1) + i, x = x0 + i * cell, y = y0 + j * cell, d = distance[a];
     const base = weights[a] ? mix(H[a], bed[a] / weights[a], sstep(1, 15, d)) : 0;
     const warp = landN(x / 53, y / 53), sand = landF(x / 80, y / 80);
-    const dunes = (sand - .47) * 13 + 1.6 * sin(x * .095 + y * .21 + warp * 5);
+    // Break up parallel crests with wind-shaped patches of different lengths.
+    const drift = landN((x - y * .42) / 39 + warp, (y + x * .42) / 15 + sand);
+    const dunes = (sand - .47) * 6 + (drift - .5) * (.55 + 1.1 * warp);
     const ridge = landN(x / 38 + warp, y / 26) + .18 * landN(x / 9, y / 9);
     const rocks = sstep(.77, .98, ridge) * (3 + 9 * warp) * sstep(13, 49, d);
-    const h = base * (1 - sstep(22, 58, d)) - .65 + dunes * sstep(2, 36, d) + rocks;
-    H[a] = holeLand(tr, x, y, min(h, cap[a]));
+    let h = base * (1 - sstep(22, 58, d)) - .65 + dunes * sstep(2, 36, d) + rocks;
+    if (gfxActive.terrain < 2 && d > 3 && min(i, j, N - i, N - j) * cell > 120) {
+      const ledge = landN(x / 23 + warp, y / 16);
+      h += sstep(3, 26, d) * 1.5 * sstep(.59, .79, ledge);
+      if (gfxActive.terrain === 0) h += sstep(5, 23, d) * (landN(x / 7, y / 7) - .5) * .55;
+    }
+    // Drop the perimeter below the horizon without painting sky over solid rock.
+    const rim = 1 - sstep(0, 115, min(i, j, N - i, N - j) * cell);
+    H[a] = holeLand(tr, x, y, min(h, cap[a])) - 65 * rim * rim;
+  }
+  // One winding channel per continuous gap, crossing the road at right angles.
+  for (let k = 0; k < tr.n; k++) {
+    if (!(tr.gap[k] & 4) || (tr.gap[(k + tr.n - 1) % tr.n] & 4)) continue;
+    let b = k;
+    do { b = (b + 1) % tr.n; } while (tr.gap[b] & 4);
+    const x = (tr.px[k] + tr.px[b]) / 2, y = (tr.py[k] + tr.py[b]) / 2;
+    const half = hypot(tr.px[b] - x, tr.py[b] - y), reach = 185 + half;
+    const endX = min(N, floor((x + reach - x0) / cell)), endY = min(N, floor((y + reach - y0) / cell));
+    for (let j = max(0, ceil((y - reach - y0) / cell)); j <= endY; j++) {
+      for (let i = max(0, ceil((x - reach - x0) / cell)); i <= endX; i++) {
+        const a = j * (N + 1) + i, u = x0 + i * cell - x, v = y0 + j * cell - y;
+        const side = v * tr.dx[k] - u * tr.dy[k], span = abs(side);
+        const bend = sstep(tr.w[k], 65, span) * (13 * sin(side * .056) + 6 * sin(side * .12));
+        const across = abs(u * tr.dx[k] + v * tr.dy[k] - bend);
+        const bank = across - half - 2 - 5 * landN(u / 11, v / 11);
+        if (span > 180 || bank > 13) continue;
+        const depth = (1 - sstep(110, 180, span)) * (1 - sstep(0, 13, bank));
+        const protect = span <= tr.w[k] + 8 ? 1 : sstep(0, 12, distance[a]);
+        const floorZ = min(tr.pz[k], tr.pz[b]) - 20 - 5 * landN(u / 16, v / 16);
+        H[a] = mix(H[a], min(H[a], floorZ), depth * protect);
+      }
+    }
   }
   return clear;
 }
@@ -3542,18 +3567,31 @@ function mojaveStone(tr, v, clear, N, cell) {
     const roll = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     if (roll() > .33 || z < -12) continue;
     const r = min((d - 5) * .29, 1 + 8 * roll() ** 2), h = r * (.6 + 2.4 * roll());
-    for (let b = 0; b < 3; b++) {
-      const size = b ? .25 + .45 * roll() : 1, angle = roll() * PI * 2;
-      const cx = x + (b ? cos(angle) * r : 0), cy = y + (b ? sin(angle) * r : 0);
-      const sides = 8, base = verts.length / 6, height = h * size;
+    const detail = 2 - gfxActive.terrain;
+    for (let b = 0; b < 3 + detail * 2; b++) {
+      const rubble = b >= 3;
+      const size = rubble ? .09 + .2 * roll() : b ? .25 + .45 * roll() : 1, angle = roll() * PI * 2;
+      const offset = rubble ? 1.4 * r : b ? r : 0;
+      const cx = x + cos(angle) * offset, cy = y + sin(angle) * offset;
+      const sides = rubble ? 7 : 8 + detail * 4, base = verts.length / 6, height = h * size * (rubble ? .55 : 1);
+      const lean = detail ? (roll() - .5) * .32 : .13;
+      // Alternating ledges and undercuts follow the same bedding around a spire.
+      const layers = [[1.45,-r-3,.18],[1,.26,.4],[.74,.87,.13],[.58,1,.64],[0,1,1]];
+      if (detail && !rubble) {
+        layers.splice(2, 0, [.88,.33,.58],[.82,.38,.16],[.79,.65,.1],[.85,.68,.04],[.78,.72,.48]);
+        if (detail === 2) layers.splice(4, 0, [.84,.46,.08],[.75,.49,.63],[.72,.54,.11],[.82,.56,.05]);
+      }
       for (let k = 0; k < sides; k++) {
-        const t = angle + k * PI * 2 / sides, u = cos(t), w = sin(t), radius = r * size * (.75 + roll() * .4);
-        const top = height * (.9 + roll() * .1);
-        let l = 0;
-        for (const [width, dz, up] of [[1.45,-r-3,.18],[1,top*.26,.4],[.74,top*.87,.13],[.58,top,.64],[0,height,1]]) {
-          verts.push(cx + u * radius * width + .13 * max(0,dz), cy + w * radius * width, z + dz, u * (1-up), w * (1-up), up);
-          const p = base + k * 5 + l, q = base + (k+1)%sides * 5 + l;
-          if (l++) ids.push(p-1,q-1,p, p,q-1,q);
+        const t = angle + k * PI * 2 / sides, u = cos(t), w = sin(t);
+        const flute = detail ? .12 * sin(3*t) + .09 * cos(5*t + angle) : 0;
+        const radius = r * size * (.75 + roll() * .4 + flute);
+        const top = height * (.9 + roll() * .1 + (detail ? .085 * u : 0));
+        for (let l = 0; l < layers.length; l++) {
+          const [width, level, up] = layers[l], dz = !l ? level : width ? top * level : height;
+          const scale = width * radius * (detail ? .96 + .08 * roll() : 1);
+          verts.push(cx + u * scale + lean * max(0,dz), cy + w * scale, z + dz, u * (1-up), w * (1-up), up);
+          const p = base + k * layers.length + l, q = base + (k+1)%sides * layers.length + l;
+          if (l) ids.push(p-1,q-1,p, p,q-1,q);
         }
       }
     }

@@ -8,7 +8,7 @@ const MINE_MAX = 96, MINE_N = 12;
 const SHOT_STRAIGHT = 0.4; // s a homing shot flies straight first
 const SHOT_MAX = 64, SHOT_N = 16, S_SLOT = 13, S_TARGET = 14, S_HITS = 15, S_KIND = 12, S_X = 0, S_V = 3, S_T = 6, S_OWN = 7, S_HURT = 8, S_H = 9, S_LEFT = 10 /* s left */, S_TURN = 11; // S_T: 0 none, > 0 flying steps, < 0 burst
 const SONAR_HZ = 8, SONAR_ROCK = 40;
-const SHOT_GONE = 20, SHOT_UP = 0.7, LOB_G = 25 /* own: pull on a lobbed shot, m/s2 */;
+const SHOT_GONE = 20, SHOT_UP = 0.7, SHOT_GRADE = 0.5 /* own: steepest road a shot follows */, ROCKET_FAST = 1.1 /* own */, LOB_G = 25 /* own: pull on a lobbed shot, m/s2 */;
 const M_X = 0, M_NX = 3;        // position, road normal
 const M_T = 6;                  // 0 none, > 0 steps lying, < 0 steps since blown
 const M_OWN = 7;                // owner car
@@ -418,9 +418,9 @@ function shotFire(race, ci, slot = -1, cue = true) {
     }
     S[q + S_SLOT] = slot + 1; S[q + S_HITS] = g.look===4 ? mount : 0; S[q + S_TARGET] = -1;
     S[q + S_X] = C[o + C_PX] + cb00 * at[0] + cb01 * at[1] + cb02 * at[2]; S[q + S_X + 1] = C[o + C_PY] + cb10 * at[0] + cb11 * at[1] + cb12 * at[2]; S[q + S_X + 2] = C[o + C_PZ] + cb20 * at[0] + cb21 * at[1] + cb22 * at[2];
-        const kS = 1 /* rrr3d speeds */, vn = max(0, C[o + C_VX] * cb00 + C[o + C_VY] * cb10 + C[o + C_VZ] * cb20), sp = g.min ? max(g.speed * kS, g.min * kS + vn) : g.speed * kS + vn; // plus car's forward speed
+        const kS = 1 /* rrr3d speeds */, vn = max(0, C[o + C_VX] * cb00 + C[o + C_VY] * cb10 + C[o + C_VZ] * cb20), fast = g.look === 1 ? ROCKET_FAST : 1, sp = (g.min ? max(g.speed * kS, g.min * kS + vn) : g.speed * kS + vn) * fast; // plus car's forward speed
     S[q + S_V] = cb00 * sp; S[q + S_V + 1] = cb10 * sp; S[q + S_V + 2] = cb20 * sp + (g.lob || 0);
-    S[q + S_T] = 1; S[q + S_OWN] = ci; S[q + S_HURT] = g.hurt; S[q + S_LEFT] = g.life; S[q + S_TURN] = g.turn || 0; S[q + S_KIND] = g.look || 0; S[q + S_H] = C[o + C_HINT] >= 0 ? C[o + C_HINT] : max(0, C[o + C_TILE]);
+    S[q + S_T] = 1; S[q + S_OWN] = ci; S[q + S_HURT] = g.hurt; S[q + S_LEFT] = g.life / fast; S[q + S_TURN] = g.turn || 0; S[q + S_KIND] = g.look || 0; S[q + S_H] = C[o + C_HINT] >= 0 ? C[o + C_HINT] : max(0, C[o + C_TILE]);
     if (slot >= 0 && (g.turn || g.chain)) extraTarget(race, q, true);
   }
   return fired;
@@ -553,7 +553,14 @@ function shotsStep(race) {
       for (let k = 0; k < 5 && !on; k++) { const i = (h + k) % n, j = (i + 1) % n; if ((x - tr.px[i]) * tr.mx[i] + (y - tr.py[i]) * tr.my[i] >= 0 && (x - tr.px[j]) * tr.mx[j] + (y - tr.py[j]) * tr.my[j] < 0) { h = i; on = true; } }
       if (on) { S[q + S_H] = h; const j = (h + 1) % n, c = trackCoord(tr, h, x, y), sd = trackSide(tr, h, x, y), w = mix(tr.w[h], tr.w[j], c), zr = trackZ(tr, h, c);
         if (abs(sd) > w && z < zr + trackWallHeight(tr) + 0.6 && !(tr.gap[h] >> (sd > 0 ? 0 : 1) & 1)) burst = true;
-        else if (trackRay(tr, x, y, z + 3, 0, 0, -1, 9, h)) { const zg = z + 3 - TR_HIT[0]; if (z < zg + 0.05) burst = true; else if (S[q + S_KIND] === 2 && (S[q + S_V + 2] > 1 || z > zg + SHOT_UP + 0.2)) S[q + S_V + 2] -= LOB_G * SIM_DT; /* lobbed orb in the air */ else if (!closing) { S[q + S_X + 2] += clamp(zg + SHOT_UP - z, -0.2, 0.2); S[q + S_V + 2] *= 0.9; } } }
+        else if (trackRay(tr, x, y, z + 3, 0, 0, -1, 9, h)) { const zg = z + 3 - TR_HIT[0], lob = S[q + S_KIND] === 2, far = abs(TR_HIT[4] - h), need = zg + SHOT_UP - z;
+          // the road of the same level, no steeper than a ramp, carries the shot
+          const step = !lob && min(far, n - far) <= 3 ? hypot(S[q + S_V], S[q + S_V + 1]) * SIM_DT * SHOT_GRADE + 0.1 : 0;
+          // a shot that came in through the side of an island hits it
+          const isle = tr.isl[h] && tr.isl[j] ? mix(tr.isl[h], tr.isl[j], c) : max(tr.isl[h], tr.isl[j]);
+          const was = isle ? abs(trackSide(tr, h, x - S[q + S_V] * SIM_DT, y - S[q + S_V + 1] * SIM_DT)) : 0, flank = abs(sd) < isle && was >= isle - ISLE_CORNER && was - abs(sd) > 0.3;
+          if (z < zg + 0.05) { if (need > step || flank) burst = true; else S[q + S_X + 2] = closing ? zg + 0.1 : zg + SHOT_UP; }
+          else if (lob && (S[q + S_V + 2] > 1 || z > zg + SHOT_UP + 0.2)) S[q + S_V + 2] -= LOB_G * SIM_DT; /* lobbed orb in the air */ else if (!closing) { S[q + S_X + 2] += clamp(need, -0.2 - step, flank ? 0.2 : max(0.2, step)); S[q + S_V + 2] *= 0.9; } } }
     }
     S[q + S_T] = burst ? -1 : t + 1;
   }

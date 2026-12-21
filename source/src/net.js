@@ -1,5 +1,5 @@
 // Network race: socket, protocol, input packets, clock rate.
-const NET_V = 6, NET_KEYS = IN_ACCEL | IN_BACK | IN_BRAKE | IN_BOOST | IN_FIRE | IN_MINE;
+const NET_V = 7, NET_KEYS = IN_ACCEL | IN_BACK | IN_BRAKE | IN_BOOST | IN_FIRE | IN_MINE;
 let net = null;
 const NET_RING = 16, netSay = (m) => {
   if (!net || net.ws.readyState !== 1) return;

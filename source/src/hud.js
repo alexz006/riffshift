@@ -24,14 +24,15 @@ function hudNames(race, me, cars) {
   const box = $('hn'), cv = $('c'), over = body.classList.contains('f'), q = me * CAR_N, above = 1.6 * (cam.ez - cam.tz) / hypot(cam.ex - cam.tx, cam.ey - cam.ty, cam.ez - cam.tz) / tan(cam.fov / 2);
   while (box.children.length < race.n) box.appendChild(document.createElement('b'));
   for (let i = 0; i < box.children.length; i++) {
-    const e = box.children[i], nick = i < race.n && i !== me && !over && race.names && race.names[i], o = i * CAR_N; let see = 0, sx = 0, sy = 0;
-    if (nick && !(cars[o + C_DEAD] > 0 && cars[o + C_LIFE] <= 0)) {
+    const e = box.children[i], shown = i < race.n && i !== me && !over, nick = shown && race.names && race.names[i] || '', o = i * CAR_N; let see = 0, sx = 0, sy = 0;
+    if ((nick || (shown && optFoes)) && !(cars[o + C_DEAD] > 0 && cars[o + C_LIFE] <= 0)) {
       const x = cars[o + C_PX], y = cars[o + C_PY], z = cars[o + C_PZ] + (CAR_TYPES[race.desc[i].type].id === 'monstertruck' ? 2.6 : 1.9), w = mVP[3] * x + mVP[7] * y + mVP[11] * z + mVP[15];
       sx = (mVP[0] * x + mVP[4] * y + mVP[8] * z + mVP[12]) / w; sy = (mVP[1] * x + mVP[5] * y + mVP[9] * z + mVP[13] + above) / w; // higher on the screen when seen from above
       if (w > 1 && abs(sx) < 1.1 && abs(sy) < 1.1) see = clamp((110 - hypot(x - cars[q + C_PX], y - cars[q + C_PY])) / 40, 0, 1);
     }
     e.style.display = see ? '' : 'none'; if (!see) continue;
     if (e.textContent !== nick) e.textContent = nick;
+    e.classList.toggle('life', optFoes); if (optFoes) e.style.setProperty('--l', round(clamp(cars[o + C_LIFE] / race.life[i], 0, 1) * 100) + '%');
     e.style.opacity = see.toFixed(2); e.style.transform = `translate(${((sx + 1) / 2 * cv.clientWidth).toFixed(1)}px,${((1 - sy) / 2 * cv.clientHeight).toFixed(1)}px) translate(-50%,-100%)`;
   }
 }
@@ -48,7 +49,7 @@ function hudFrame(race, me, cars) {
   const lost = net && net.lost; hudSet('hw', lost ? 'Reconnecting' : wreck ? 'Wrecked' : 'Wrong way'); $('hw').classList.toggle('on', !!lost || ((wreck || !!C[o + C_INV]) && go && fin < 0));
   // armour and mines
   const d = race.desc[me], life = max(0, C[o + C_LIFE]) / race.life[me];
-  $('hal').style.transform = `scaleX(${life.toFixed(3)})`; $('ha').classList.toggle('low', life < 0.3);
+  $('hal').style.transform = `scaleX(${life.toFixed(3)})`; $('ha').classList.toggle('low', life < RED_ARMOUR);
   hudPips('hmn', C[o + C_AMMO], d.mines);
   hudPips('hgn', C[o + C_GUN], d.gun.n);
   const fitted = d.extras?.map((m, slot) =>

@@ -51,7 +51,8 @@ device.addEventListener('uncapturederror', (e) => { if (gpuErrors.length < 20) g
 // device lost: reload a level lower, or report on Low
 device.lost.then((l) => {
   if (l.reason === 'destroyed') return; // page closing
-  if (LV < 2) { keep('scrapLv', LV + 1); location.reload(); }
+  const low = gfxPreset(2);
+  if (!QS.has('lv') && Object.keys(low).some(k => gfxActive[k] !== low[k])) { gfxRecover(); location.reload(); return; }
   dead = body.className = 'l e'; $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
 });
 const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();

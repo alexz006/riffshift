@@ -19,7 +19,7 @@ const live = [
   [2731163318,1805224648,248273652,2130466895],
   [4200276205,1635897697,2108014287,996020602],
   [3578545916,1040909841,1500845849,1880280717],
-  [2484300100,2996547392,1242281653,3494463221],
+  [4026180965,3371108430,1585731738,3130436004],
   [3950334341,602606880,41563335,2304007640],
   [3403974015,342476943,298602066,3371251152],
   [3689441827,2075589858,2517032205,3503575714],
@@ -292,3 +292,15 @@ for (const division of [0, 1]) {
   assert.ok((t.outline - 13017) / 7919 < 300, 'short second stage avoids excessive retries');
 }
 console.log('PASS short second-stage grid fallback');
+// Wider and shorter laps: built from every seed, complete, never longer than the default lap.
+for (let p = 0; p < S.STAGES.length; p++) for (const division of [0, 1]) for (const seed of [977, 10747, 12701]) {
+  const stock = S.trackMake(seed, p, division, S.TRACK_DEFAULT);
+  for (const [len, wid] of [[-5, 7], [-4, 4], [-3, 2], [-2, 7], [-5, -2]]) {
+    const t = S.trackMake(seed, p, division, {len, wid});
+    assert.deepEqual(t.tuning, {len, wid});
+    assert.ok(S.terrainReady(t, t.alt), `stage ${p} seed ${seed} len ${len} wid ${wid}`);
+    assert.ok(t.len <= stock.len * 1.001);
+    if (p === 5) assert.ok(t.cross.filter(c => c.kind === 1).length >= 2);
+  }
+}
+console.log('Wider and shorter laps passed');

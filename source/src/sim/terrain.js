@@ -177,7 +177,7 @@ function terrainCoaster({ tr, busy, dz, fit }, direction) {
   return false;
 }
 
-function terrainApply(tr, seed, gapRun, trailer, style) {
+function terrainApply(tr, seed, gapRun, trailer, style, ridges) {
   const build = TERRAIN[tr.planet];
   if (!build) return;
   const { n, px, py, pz } = tr, state = new Int32Array([seed ^ 0x4ab79d13]);
@@ -251,4 +251,12 @@ function terrainApply(tr, seed, gapRun, trailer, style) {
     if (terrainRun(ctx, [0, -10, 4, 0], 43)) return;
   }
   build(ctx);
+  if (ridges) {
+    // Keep the junction shelf, then fit a ridge and a hollow on free stretches.
+    terrainShelf(ctx, tr.jumps.map(([, at]) => [at]), true);
+    for (const h of [-9, 8, -6]) {
+      if (!terrainRun(ctx, [0, h, 0], 35) &&
+          !terrainRun(ctx, [0, h * .5, 0], 22)) break;
+    }
+  }
 }

@@ -2,7 +2,7 @@
 const SUN = (() => { const a = 24 * D2R, h = 205 * D2R; return [cos(a) * cos(h), cos(a) * sin(h), sin(a)]; })(); // direction to the sun
 const SUN_COL = [9.2, 6.2, 3.9];
 const INST_MAX = 2400, INST_F = 28; // per instance: matrix, tint, damage, part place
-const frameF = new Float32Array(136), frameU = ubuf(544, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
+const frameF = new Float32Array(140), frameU = ubuf(frameF.byteLength, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
 const instF = new Float32Array(INST_MAX * INST_F), instB = device.createBuffer({ size: instF.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const mVP = new Float32Array(16), mV = new Float32Array(16), mP = new Float32Array(16), mIVP = new Float32Array(16), mSun = new Float32Array(16), mTmp = new Float32Array(16);
 
@@ -18,11 +18,11 @@ const frameLay = device.createPipelineLayout({ bindGroupLayouts: [frameBGL] }), 
 const tSun = tex(max(SH_N, 1), max(SH_N, 1), DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), sunV = tSun.createView();
 // Painted horizon panorama, loaded in three sizes from sky<planet>.js, x.js, a.js + b.js
 // Road style per planet, ?road=N overrides
-const ROAD_Q = QS.get('road'), roadStyle = (p) => ROAD_Q !== null ? +ROAD_Q | 0 : PLANETS[p].road | 0;
-const PANO = { mojave: [0.1744, 0.7854, 0.314, 0.157, 0.072, 28, 2.2, 0.218, 0.094, 0.037, 0.0013, 0.55], cinder: [0.4366, 0.7854, 0.332, 0.18, 0.097, 28, 2.2, 0.143, 0.059, 0.031, 0.0013, 0.52], brine: [0.4437, 0.7854, 0.332, 0.406, 0.407, 28, 2.2, 0.124, 0.19, 0.197, 0.0013, 0.5], brine2: [0.4394, 0.7854, 0.394, 0.453, 0.449, 28, 2.2, 0.109, 0.15, 0.151, 0.0013, 0.5], verdigris: [0.3647, 0.7854, 0.282, 0.296, 0.197, 28, 2.2, 0.112, 0.147, 0.09, 0.0013, 0.51], verdigris2: [0.35, 0.7854, 0.201, 0.205, 0.135, 28, 2.2, 0.107, 0.134, 0.082, 0.0013, 0.51], cinder2: [0.3706, 0.7854, 0.233, 0.115, 0.068, 28, 2.2, 0.093, 0.031, 0.016, 0.0013, 0.5], ashfall: [0.4114, 0.7854, 0.014, 0.02, 0.046, 28, 2.2, 0.003, 0.006, 0.014, 0.0013, 0.5], ashfall2: [0.3664, 0.7854, 0.017, 0.022, 0.052, 28, 2.2, 0.004, 0.007, 0.015, 0.0013, 0.5], mojave2: [0.1894, 0.7854, 0.27, 0.147, 0.077, 28, 2.2, 0.195, 0.087, 0.034, 0.0013, 0.52], umbra: [0.1394, 0.7854, 0.07, 0.013, 0.007, 28, 2.2, 0.101, 0.012, 0.005, 0.0013, 0.5], umbra2: [0.2338, 0.7854, 0.101, 0.025, 0.018, 28, 2.2, 0.081, 0.011, 0.006, 0.0013, 0.5] }, panos = {};
+const ROAD_Q = typeof devRoadPick === 'function' ? devRoadPick() : null, roadStyle = (p) => ROAD_Q !== null ? +ROAD_Q | 0 : PLANETS[p].road | 0;
+const PANO = { mojave: [0.1744, 0.6013, 0.314, 0.157, 0.072, 28, 2.2, 0.218, 0.094, 0.037, 0.0013, 0.7184], cinder: [0.4366, 0.7854, 0.332, 0.18, 0.097, 28, 2.2, 0.143, 0.059, 0.031, 0.0013, 0.52], brine: [0.4437, 0.7854, 0.332, 0.406, 0.407, 28, 2.2, 0.124, 0.19, 0.197, 0.0013, 0.5], brine2: [0.4394, 0.7854, 0.394, 0.453, 0.449, 28, 2.2, 0.109, 0.15, 0.151, 0.0013, 0.5], verdigris: [0.3647, 0.7854, 0.282, 0.296, 0.197, 28, 2.2, 0.112, 0.147, 0.09, 0.0013, 0.51], verdigris2: [0.35, 0.7854, 0.201, 0.205, 0.135, 28, 2.2, 0.107, 0.134, 0.082, 0.0013, 0.51], cinder2: [0.3706, 0.7854, 0.233, 0.115, 0.068, 28, 2.2, 0.093, 0.031, 0.016, 0.0013, 0.5], ashfall: [0.4114, 0.7854, 0.014, 0.02, 0.046, 28, 2.2, 0.003, 0.006, 0.014, 0.0013, 0.5], ashfall2: [0.3664, 0.7854, 0.017, 0.022, 0.052, 28, 2.2, 0.004, 0.007, 0.015, 0.0013, 0.5], mojave2: [0.1714, 0.6872, 0.359, 0.154, 0.064, 28, 2.2, 0.232, 0.089, 0.034, 0.0013, 0.7566], umbra: [0.1394, 0.7854, 0.07, 0.013, 0.007, 28, 2.2, 0.101, 0.012, 0.005, 0.0013, 0.5], umbra2: [0.2338, 0.7854, 0.101, 0.025, 0.018, 28, 2.2, 0.081, 0.011, 0.006, 0.0013, 0.5] }, panos = {};
 // PANO: horizon params from tools/backdrop/pack.py, PANO_DEEP: deep mist colours, PANO_MIST: mist fade start under the lowest road and span, m
 const PANO_MIST = { umbra: [10, 55], umbra2: [10, 55], verdigris: [8, 60], verdigris2: [8, 60] };
-const PANO_DEEP = { umbra: [.144,.017,.007], umbra2: [.115,.016,.009], mojave2: [0.278, 0.124, 0.049, 0.0011], mojave: [0.255, 0.125, 0.063, 0.0011], brine: [0.56, 0.63, 0.64], brine2: [0.58, 0.63, 0.63], verdigris: [0.56, 0.63, 0.53], verdigris2: [0.56, 0.63, 0.53], ashfall: [0.06, 0.06, 0.13], ashfall2: [0.06, 0.06, 0.13] }; // 4th: mist density
+const PANO_DEEP = { umbra: [.144,.017,.007], umbra2: [.115,.016,.009], brine: [0.56, 0.63, 0.64], brine2: [0.58, 0.63, 0.63], verdigris: [0.56, 0.63, 0.53], verdigris2: [0.56, 0.63, 0.53], ashfall: [0.06, 0.06, 0.13], ashfall2: [0.06, 0.06, 0.13] }; // 4th: mist density
 let skyRound = -1; // campaign round picks the horizon, -1: by seed
 const PV = (p, roundIndex = skyRound) => { const S = PLANETS[p].skies || [], q = +QS.get('sky'); return S.length ? S[q >= 1 && q <= S.length ? q - 1 : roundIndex >= 0 ? roundIndex % S.length : sceneTr ? (Math.imul(sceneTr.seed | 0, 0x9E3779B1) >>> 16) % S.length : 0] : ''; }; // current horizon name, '' for none
 const PANO_X = 900, PANO_AB = 2000; // canvas widths for the 2nd and 3rd size
@@ -105,25 +105,50 @@ if (AA_MODE === 'smaa') {
   delete self.SMAA_LUT;
 }
 const aaTargets = [], aaGroups = [];
-let upPipes = []; const upTargets = [], upGroups = [];
-if (FSR) {
-  await new Promise((ok, fail) => {
+let upPipes = [], fsrCache, fsrLoad = null; const upTargets = [], upGroups = [];
+// One shared load. A failed one may be tried again.
+const loadFSR = () => fsrLoad ??= fsrBuild().catch((err) => { fsrLoad = null; throw err; });
+async function fsrBuild() {
+  if (!self.UPSCALE) await new Promise((ok, fail) => {
     const script = document.createElement('script');
     script.src = ver('upscale.js'); script.onload = ok;
     script.onerror = () => fail(new Error('Cannot load upscale.js'));
     document.head.append(script);
   });
   const sharp = min(2, max(0, +(QS.get('sharp') ?? .2) || 0)).toFixed(2);
-  upPipes = await Promise.all([postPipe('EASU', POST_VS + self.UPSCALE.easu, FMT), postPipe('RCAS', POST_VS + self.UPSCALE.rcas.replace('SHARP', sharp), FMT)]);
+  fsrCache = await Promise.all([postPipe('EASU', POST_VS + self.UPSCALE.easu, FMT), postPipe('RCAS', POST_VS + self.UPSCALE.rcas.replace('SHARP', sharp), FMT)]);
+  return fsrCache;
+}
+if (FSR) upPipes = await loadFSR();
+async function sceneGraphics(g) {
+  // Keep the current frame resources active until the optional shaders are ready.
+  if (gfxFSR(g)) await loadFSR();
+  // Automatic resolution may have moved during the load.
+  const scale = gfxResolution(g), fsr = gfxFSR(g) && !!fsrCache, bloom = gfxBloom(g);
+  const resize = scale !== UP || fsr !== FSR || bloom !== BLOOM_LV;
+  upPipes = fsr ? fsrCache : []; UP = scale; FSR = fsr; BLOOM_LV = bloom;
+  Object.assign(gfxActive, g); LV = g.lv;
+  if (resize) sceneSize(true);
+}
+// Automatic resolution step. FSR follows the Upscaling choice.
+let fsrRetry = 0;
+function sceneScale(scale) {
+  const fsr = gfxFSR(gfxActive);
+  UP = scale; FSR = fsr && !!fsrCache; upPipes = FSR ? fsrCache : [];
+  if (fsr && !fsrCache && performance.now() >= fsrRetry) {
+    fsrRetry = Infinity;
+    loadFSR().then(() => { if (gfxFSR(gfxActive) && !FSR) sceneScale(gfxResolution(gfxActive)); }, () => { fsrRetry = performance.now() + 30000; setTimeout(() => { if (gfxFSR(gfxActive) && !FSR) sceneScale(UP); }, 30100); });
+  }
+  sceneSize(true);
 }
 let smokeBG = null; const smokeBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: { sampleType: 'depth', multisampled: MSAA > 1 } }] }); // frame depth for smoke
 let W = 0, Hh = 0, tMS = null, tHDR = null, tDepth = null, glow = [], compBG = null;
 const tBlack = tex(1, 1, HDR, TU.TEXTURE_BINDING);
 const postBG = (pipe, view) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: view }, { binding: 1, resource: sLin }] });
-function sceneSize() {
+function sceneSize(force = false) {
   const dpr = min(devicePixelRatio || 1, 2) * UP, qw = QS.get('w'), qh = QS.get('h');
   const w = max(16, qw ? round(+qw * UP) : round(canvas.clientWidth * dpr)), h = max(16, qh ? round(+qh * UP) : round(canvas.clientHeight * dpr));
-  if (w === W && h === Hh) return;
+  if (!force && w === W && h === Hh) return;
   W = w; Hh = h; const ow = FSR ? round(w / UP) : w, oh = FSR ? round(h / UP) : h; canvas.width = ow; canvas.height = oh; if (sceneTr) panoSet(sceneTr.planet);  for (const t of [tMS, tHDR, tDepth, tOff, ...glow.map((g) => g.t)]) if (t) t.destroy();
   tHDR = tex(w, h, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   for (const target of aaTargets) target.destroy();
@@ -189,7 +214,7 @@ function* sceneParts(tr) {
     const road = roadMesh(tr); made.push(road); yield;
     const wall = wallMesh(tr, groundSink(tr) + 1.6, style); made.push(wall); yield;
     const smoke = style && style !== 5 && FX_SMOKE ? smokeMesh(tr, wall, PANO_MIST[PV(tr.planet)] ? (tr.lo ??= Math.min(...tr.pz)) - PANO_MIST[PV(tr.planet)][0] : null) : null;
-    const ground = PV(tr.planet) === 'mojave' ? groundMesh(tr, true) : null;
+    const ground = PLANETS[tr.planet].key === 'ochre' ? groundMesh(tr, true) : null;
     meshDrop([gRoad, gWall, gGround, gSmoke]); gGround = ground; gRoad = road; gWall = wall; gSmoke = smoke; done = true;
   } finally { if (!done) meshDrop(made); }
   const a = atan2(tr.dy[0], tr.dx[0]) / 2; mat4Pose(gateM, 0, tr.px[0], tr.py[0], tr.pz[0], 0, 0, sin(a), cos(a));
@@ -314,6 +339,48 @@ function plume(x,y,z,r,opacity,heat,seed,age,dx=0,dy=0,dz=0,kind=0) {
   plumeData[p++]=x; plumeData[p++]=y; plumeData[p++]=z; plumeData[p++]=r;
   plumeData[p++]=opacity; plumeData[p++]=heat; plumeData[p++]=seed; plumeData[p++]=age;
   plumeData[p++]=dx; plumeData[p++]=dy; plumeData[p++]=dz; plumeData[p]=kind;
+}
+const RED_ARMOUR = .3;
+const damageTrails = new WeakMap();
+function damageSmoke(r, cars, cam) {
+  const now=r.tick, duration=.85*SIM_HZ;
+  let h=damageTrails.get(r);
+  if (!h || now<h.tick || now-h.tick>=duration) {
+    h={tick:now-1,last:[],clouds:[]};
+    damageTrails.set(r,h);
+  }
+  if (now>h.tick) {
+    let count=0;
+    for (const c of h.clouds) if (now-c.tick<duration) h.clouds[count++]=c;
+    h.clouds.length=count;
+    for (let i=0;i<r.n;i++) {
+      const o=i*CAR_N, life=cars[o+C_LIFE]/r.life[i];
+      if (!(life>0 && life<RED_ARMOUR) || cars[o+C_DEAD]>0) { h.last[i]=null; continue; }
+      // Attach the source to the rear shoulder, leaving the centre of the chase view clear.
+      const d=r.desc[i], m=i*INST_F, strength=1-life/RED_ARMOUR;
+      const point=k=>instF[m+12+k]-.68*d.hx*instF[m+k]+.62*d.hy*instF[m+4+k]+.72*d.z1*instF[m+8+k];
+      const x=point(0), y=point(1), z=point(2), p=h.last[i];
+      const dt=now-h.tick, speed=hypot(cars[o+C_VX],cars[o+C_VY]);
+      const follow=p && hypot(x-p.x,y-p.y,z-p.z)<2+dt*SIM_DT*(speed+15);
+      // Space puffs by distance at speed and by time when stopped.
+      const rate=(7+20*strength+min(speed,70)*.55)*SIM_DT;
+      let phase=follow ? p.phase+dt*rate : 1;
+      while (phase>=1) {
+        phase--;
+        const tick=now-phase/rate, f=phase/(dt*rate);
+        h.clouds.push({tick,strength,seed:.5+.5*sin(tick*9.7+i*47),
+          x:follow?mix(x,p.x,f):x,y:follow?mix(y,p.y,f):y,z:follow?mix(z,p.z,f):z});
+      }
+      h.last[i]={x,y,z,phase};
+    }
+    h.tick=now;
+  }
+  for (const c of h.clouds) {
+    if (abs(c.x-cam.ex)>130 || abs(c.y-cam.ey)>130) continue;
+    const a=(now-c.tick)/duration, s=c.seed, w=a*(.35+.5*s), k=c.strength;
+    plume(c.x+w*cos(31*s),c.y+w*sin(31*s),c.z+a*(1.8+s),
+      (.36+.26*k+a*(.6+.5*k))*(.85+.3*s),(.2+.42*k)*(1-a)**2,-1,s,a);
+  }
 }
 // Keep exhaust in world space after impact. A shot slot can be reused
 // while the previous exhaust is still fading, so also match launch ticks.
@@ -449,7 +516,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   frameF.set(mVP, 0); frameF.set(mIVP, 16); frameF.set(mSun, 32);
   frameF.set([cam.ex, cam.ey, cam.ez, time, SUN[0], SUN[1], SUN[2], SH_N && !cam.shotsOnly ? 1 : 0, SUN_COL[0], SUN_COL[1], SUN_COL[2], 1 / max(SH_N, 1), 0.00055, 1, 0.7, lamps,
     tr.len, 0, 0, tr.hw], 48);
-  { const PL = PLANETS[tr.planet]; frameF.set(PL.sun, 56); frameF.set(tr.marks, 68); frameF.set(PL.hor, 76); frameF.set(PL.zen, 80); frameF.set(PL.soil, 84); frameF[87] = PV(tr.planet) === 'mojave' ? 1 : 0; frameF[100] = roadStyle(tr.planet); frameF[103] = PL.night || 0; frameF[66] = PL.road === 5 ? (tr.lo ??= Math.min(...tr.pz)) - MOJAVE_DUST_DEPTH : 0; { const P = PANO[panoOn === tr.planet ? PV(panoOn) : -1]; frameF.set(P ? [P[11], P[0], P[1], panos[PV(panoOn)].split, P[2], P[3], P[4], P[5], ...(PANO_DEEP[PV(panoOn)] || [P[7], P[8], P[9]]).slice(0, 3), (PANO_DEEP[PV(panoOn)] || [])[3] ?? P[10]] : [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 88); if (P) frameF[60] *= P[6]; if (P && PLANETS[tr.planet].dust) frameF[60] = PLANETS[tr.planet].dust; const M = P && PANO_MIST[PV(panoOn)]; frameF[101] = M ? (tr.lo ??= Math.min(...tr.pz)) - M[0] : 0; frameF[102] = M ? M[1] : 0; } } // planet light, sky, land, jump paint
+  { const PL = PLANETS[tr.planet]; frameF.set(PL.sun, 56); frameF.set(tr.marks, 68); frameF.set(PL.hor, 76); frameF.set(PL.zen, 80); frameF.set(PL.soil, 84); frameF[87] = PL.key === 'ochre' ? 1 : 0; frameF[100] = roadStyle(tr.planet); frameF[103] = PL.night || 0; { const P = PANO[panoOn === tr.planet ? PV(panoOn) : -1]; frameF.set(P ? [P[11], P[0], P[1], panos[PV(panoOn)].split, P[2], P[3], P[4], P[5], ...(PANO_DEEP[PV(panoOn)] || [P[7], P[8], P[9]]).slice(0, 3), (PANO_DEEP[PV(panoOn)] || [])[3] ?? P[10]] : [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 88); if (P) frameF[60] *= P[6]; if (P && PLANETS[tr.planet].dust) frameF[60] = PLANETS[tr.planet].dust; const M = P && PANO_MIST[PV(panoOn)]; frameF[101] = M ? (tr.lo ??= Math.min(...tr.pz)) - M[0] : 0; frameF[102] = M ? M[1] : 0; } } // planet light, sky, land, jump paint
   // Paint pads in road coordinates. The mesh runs from left (-1) to right (+1).
   for (let a = 0, T = tr.items; a < T.length; a += ITEM_N) {
     if (T[a] !== IT_PAD && T[a] !== IT_BACK || race.items?.[a / ITEM_N] > 0) continue;
@@ -457,6 +524,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     const k = T[a + IT_TILE], side = T[a + IT_SIDE];
     frameF.set([T[a + IT_SD], -side, T[a] === IT_BACK ? -1 : 1, 1 - tr.kap[k] * side], 104 + 4 * frameF[65]++);
   }
+  frameF[136] = gfxActive.distance / 100;
   Q.writeBuffer(frameU, 0, frameF);
   postF[0] = 0.62; postF[1] = BLOOM_LV ? 0.35 : 0; postF[2] = time % 64; Q.writeBuffer(postU, 0, postF);
   // instances: bodies, 4 wheels per car, gate, 5 lamps
@@ -678,6 +746,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
   Q.writeBuffer(instB, 0, instF, 0, k * INST_F);
   const e = device.createCommandEncoder();
   if (!cam.shotsOnly) rocketSmoke(race,cam);
+  if (!cam.shotsOnly && !cam.thumbnail) damageSmoke(race,cars,cam);
   if (plumeCount) Q.writeBuffer(plumeBuffer,0,plumeData,0,plumeCount*trailStride);
   const sprayCount = drawTrails(e,cam,race,cars);
   const drawMeshes = (p, lights) => {

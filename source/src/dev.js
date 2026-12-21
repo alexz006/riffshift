@@ -120,3 +120,5 @@ if (QS.has('ending')) endingRun(endingSample()).finally(() => campShow('main'));
 if (QS.has('fly')) campaignFlight(0, 4)
   .catch(e => console.warn('Flight preview unavailable', e))
   .finally(() => campShow('main'));
+// ?road=N: the road style N on any planet
+function devRoadPick() { return QS.get('road'); }

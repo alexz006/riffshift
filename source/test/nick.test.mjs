@@ -12,7 +12,7 @@ const run = async (ms) => { for (let i = 0; i < ms; i++) { t += 1; srv.pump(); a
 function page(old) {
   const p = { path: [], input: null, socks: [] };
   const ctx = { ...S, performance: { now: () => t }, round: Math.round, WebSocket: function (u) { const w = new WebSocket(u); p.socks.push(w); return w; }, location: { host: '127.0.0.1:' + port }, kept: () => 'Alice', keep() {}, optCar: 0, optPaint: 0, body: { className: 'k' }, campScr: 'mp',
-    campShow: (s) => { p.path.push(s); ctx.campScr = s; }, campDraw() {}, $: () => ({ addEventListener: (k, f) => { p.input = f; }, querySelector: () => null, parentNode: { style: {} } }), setInterval() {}, setTimeout() {}, demo: false, console };
+    campShow: (s) => { p.path.push(s); ctx.campScr = s; }, campDraw() {}, $: () => ({ addEventListener: (k, f) => { p[k] = f; }, querySelector: () => null, parentNode: { style: {} } }), setInterval() {}, setTimeout() {}, demo: false, console };
   ctx.MUSTANG = S.CAR_TYPES.findIndex((c) => c.id === 'mustang'); ctx.fetch = async () => ({ ok: true, status: 200, json: async () => ({ earned: 0, coded: false, tag: 'a' }) }); ctx.navigator = { locks: { request: async (n, f) => f() } }; ctx.BroadcastChannel = class { postMessage() {} }; ctx.AbortSignal = AbortSignal;
   p.draws = 0; ctx.campDraw = () => { p.draws++; };
   p.a = runInNewContext((old ? read('../src/net.js').replace(/const NET_V = [0-9]+,/, 'const NET_V = 1,') : read('../src/net.js')) + '\n' + read('../src/rider.js') + '\n' + read('../src/netmenu.js') + "\nfunction netPlay(u, n, h) { netOpen(u, n, { ...h, load: m => trackMake(m.seed, m.planet, 1, m) }); }\n;({ act: mpAct, room: () => mpRoom, msg: () => mpMsg, me: () => mpMine(), net: () => net, rider: () => rider, busy: () => riderBusy, code: () => riderCode, down: (c) => netDown(net, c) })", ctx); p.ctx = ctx;
@@ -24,6 +24,21 @@ try {
   await one.a.act('mplist'); await run(90); await one.a.act('mpscr', 'mp'); one.type('Bob'); await one.a.act('mpquick'); await run(900);
   const seats = one.a.room() ? one.a.room().seats.map((x) => x.nick) : [];
   check(seats.join() === 'Bob', 'a nick changed before the server answered is the one in the room', seats.join() || 'no room');
+  // the nick field of the room
+  const nicks = () => one.a.room().seats.map((x) => x.nick).join();
+  one.ctx.campScr = 'mproom'; one.type('Dave'); one.change({ target: { id: 'mpn' } }); await run(400);
+  check(nicks() === 'Dave', 'a nick typed in the room is shown there', nicks());
+  one.type('x'); one.change({ target: { id: 'mpn' } }); await run(400);
+  check(/Nick/.test(one.a.msg()) && nicks() === 'Dave', 'a bad nick in the room sends nothing', one.a.msg() + ' | ' + nicks());
+  // a room for two without bots: Ready does not start the race alone
+  const host = page(), guest = page();
+  await host.a.act('mpm', 'bots', '0'); await host.a.act('mpcreate'); await run(900);
+  await guest.a.act('mpgo', host.a.room().code); await run(900);
+  host.ctx.campScr = 'mproom'; host.type('Gus'); await host.a.act('mpready', '1'); await run(400);
+  check(host.a.me().nick === 'Gus' && host.a.me().ready, 'Ready sends a nick that is still in the field', host.a.me().nick + ' ' + host.a.me().ready);
+  host.a.net().nick = ''; host.type('Hal'); host.change({ target: { id: 'mpn' } }); await run(400);
+  check(host.a.me().nick === 'Gus', 'the server keeps the nick of a ready player', host.a.me().nick);
+  for (const w of [...host.socks, ...guest.socks]) w.close();
   // two quick presses of the next-car arrow
   await one.a.act('mpcar', '1'); await run(40); await one.a.act('mpcar', '1'); await run(900);
   check(one.a.me().car === S.CAR_ORDER[2], 'two quick presses of the arrow move two cars on', 'car ' + one.a.me().car);

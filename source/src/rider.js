@@ -66,7 +66,7 @@ function riderDraw(field) {
       `<div class=d>The code brings this profile to another browser. Without it, clearing this browser loses the points.${rider.coded ? ' A new code ends the old one and signs out your other devices.' : ''}</div>` +
       cBtn('mpcode', riderAsk === 'code' ? 'Yes, sign out the others' : rider.coded ? 'Get a new code' : 'Get the code', riderAsk === 'code' ? 'x' : 'a', busy));
   const lose = riderAsk === 'claim' && rider ? `<div><b>This browser leaves a profile with ${riderNum(rider.earned)} points. ${rider.coded ? 'Only its own code brings it back: make sure you have it.' : 'It has no code: the points will be lost.'}</b></div>` : '';
-  return cTop('Profile', '') + `<div class=r style="flex:1;min-height:0;align-items:flex-start">${left}<div class="p col" style="width:560px;gap:10px"><div class=k>Player code</div>${code}<div class=k style="margin-top:14px">Have a code?</div>` +
+  return mpTop('Profile', '') + `<div class=r style="flex:1;min-height:0;align-items:flex-start">${left}<div class="p col" style="width:560px;gap:10px"><div class=k>Player code</div>${code}<div class=k style="margin-top:14px">Have a code?</div>` +
     `<div class=r style="gap:8px"><input id=mpk maxlength=40 autocomplete=off placeholder="Player code" value="${riderText.replace(/[^A-Za-z0-9 -]/g, '')}" style="${field};flex:1;text-transform:uppercase">${cBtn('mpclaim', lose ? 'Yes, replace' : 'Use it', lose ? 'x' : '', busy)}</div>` +
     lose + `<div${riderMsg === SERVER_RESTART ? ' class=alarm' : ' style="min-height:22px"'}><b>${riderMsg}</b></div></div></div><div class=r>${cBtn('mpscr:mp', 'Back', '', busy && riderBusy !== 'open')}</div>`;
 }
