@@ -275,7 +275,7 @@ fn sandstone(w: vec3f, footprint: f32) -> vec4f {
       n = normalize(n + vec3f(0.,0.,(grain - .5) * .33 * steep * close));
     }
   }
-  if (basinDetail == 2 && F.soil.w > .5) {
+  if (basinDetail > 0 && F.soil.w > .5) {
     let dx = dpdx(i.wp); let dy = dpdy(i.wp);
     if (i.stone == 1u) {
       /* Area is less sensitive to grazing angles than the longest pixel axis. */
@@ -285,7 +285,7 @@ fn sandstone(w: vec3f, footprint: f32) -> vec4f {
       let face = normalize(cross(dy,dx));
       n = normalize(mix(base, face * sign(dot(face,base)), .54));
       let relief = 1. - smoothstep(.035,.56,footprint);
-      if (relief > 0.) {
+      if (basinDetail == 2 && relief > 0.) {
         let dh = vec2f(sandstone(i.wp + dx, footprint).a, sandstone(i.wp + dy, footprint).a) - mat.a;
         let a = cross(dy,n); let b = cross(n,dx);
         let det = dot(dx,a);
