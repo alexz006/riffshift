@@ -281,7 +281,9 @@ function trackForm(seed, pl, division, target, width, primaryOnly, near) {
   for (let i=0; i<(primaryOnly ? 1 : 6); i++) {
     const index = (first + dir*i + 6) % 6;
     const plan = SHAPE_ROWS[pl][index], style = shapeStyle(pl,index);
-    for (let k=0; k<style.attempts; k++) {
+    // A short lap gives a crossing shape of the fourth stage three times the attempts.
+    const attempts = style.attempts * (near && pl === 3 && plan.nx ? 3 : 1);
+    for (let k=0; k<attempts; k++) {
       const candidate = (seed + Math.imul(1+k+index*11,7919)) | 0;
       const alt = pl === 1 ? !!(seed & 1) || k >= 3 : pl === 2 ? !!(seed & 2) && k < 5 : pl === 5 && !!(seed & 8) && k < 11;
       const tight = k >= (pl === 5 ? 9 : 5);

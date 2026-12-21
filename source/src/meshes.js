@@ -946,7 +946,7 @@ function crawlerMesh(d) {
     mCyl(lk, [0, e * .207, -.005], [0, e * .217, -.005], .021, .016, 8, COL_IRON, trackSteel, 2);
   }
   { const a = loop[0], b = loop[1]; let low = 0; for (let k = 1; k < L; k++) if (loop[k][1] < loop[low][1]) low = k;
-    m.rig = u; m.link = lk; m.belt = { loop, len, per, n: NL, y: 1.12, out: (-(b[1] - a[1]) * (a[0] - mid[0]) + (b[0] - a[0]) * (a[1] - mid[1])) > 0 ? 1 : -1, dir: loop[(low + 1) % L][0] > loop[low][0] ? 1 : -1 }; }
+    const lz = loop[low][1], on = loop.filter((p) => p[1] < lz + .003).map((p) => p[0]); m.rig = u; m.link = lk; m.belt = { loop, len, per, n: NL, y: 1.12, out: (-(b[1] - a[1]) * (a[0] - mid[0]) + (b[0] - a[0]) * (a[1] - mid[1])) > 0 ? 1 : -1, dir: loop[(low + 1) % L][0] > loop[low][0] ? 1 : -1, x0: min(...on), x1: max(...on), z: road, rise: loop.filter((p) => p[1] <= lz + circ[0][2] + .02).map((p) => [p[0], p[1] - lz]) }; }
   for (const s of [-1, 1]) {
     const y = s * 1.12;
     const yp = y + s * .2, cap = 2;
@@ -3483,78 +3483,6 @@ function smokeMesh(tr, wall, mistZ = null) {
 // ---- ground height grid
 // depth of the land under the road, more on a coarse grid
 function groundSink(tr) { trackGround(tr, 0, 0); /* sets the land extent */ return 0.4 + tr.gspan / TERR_N * 0.25; }
-// Render-only basin. Rasterize short road segments locally instead of searching
-// the whole track at every vertex. Bridges constrain clearance but not elevation.
-function mojaveLand(tr, H, N, cell) {
-  const x0 = tr.gx - tr.gspan / 2, y0 = tr.gy - tr.gspan / 2;
-  const distance = new Float32Array(H.length).fill(100), cap = new Float32Array(H.length).fill(Infinity);
-  const bed = new Float32Array(H.length), weights = new Float32Array(H.length);
-  const clear = new Float32Array(H.length).fill(60);
-  for (let k = 0; k < tr.n; k++) {
-    const b = (k + 1) % tr.n, x = tr.px[k], y = tr.py[k], radius = 62 + tr.dl[k] + tr.w[k];
-    const endX = min(N, floor((x + radius - x0) / cell)), endY = min(N, floor((y + radius - y0) / cell));
-    for (let j = max(0, Math.ceil((y - radius - y0) / cell)); j <= endY; j++) {
-      for (let i = max(0, Math.ceil((x - radius - x0) / cell)); i <= endX; i++) {
-        const u = x0 + i * cell, v = y0 + j * cell, t = trackCoord(tr, k, u, v), a = j * (N + 1) + i;
-        const dx = u - mix(x, tr.px[b], t), dy = v - mix(y, tr.py[b], t), w = mix(tr.w[k], tr.w[b], t);
-        const d = sqrt(dx * dx + dy * dy) - w;
-        if (d >= 60) continue;
-        clear[a] = min(clear[a], d);
-        const side = clamp(trackSide(tr, k, u, v), -w - 1, w + 1);
-        const z = mix(tr.pz[k], tr.pz[b], t) - side * sin(mix(tr.bank[k], tr.bank[b], t));
-        const bridge = tr.deck[k] && tr.deck[b];
-        if (d < cell * 1.42 + 1) cap[a] = min(cap[a], z - (bridge ? 2.5 : .48) - cell * .12);
-        if (bridge) continue;
-        const weight = (1 - d / 60) ** 2 / (9 + max(0, d) ** 2);
-        weights[a] += weight; bed[a] += weight * z;
-        if (d < distance[a]) { distance[a] = d; H[a] = z; }
-      }
-    }
-  }
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-    const a = j * (N + 1) + i, x = x0 + i * cell, y = y0 + j * cell, d = distance[a];
-    const base = weights[a] ? mix(H[a], bed[a] / weights[a], sstep(1, 15, d)) : 0;
-    const warp = landN(x / 53, y / 53), sand = landF(x / 80, y / 80);
-    // Break up parallel crests with wind-shaped patches of different lengths.
-    const drift = landN((x - y * .42) / 39 + warp, (y + x * .42) / 15 + sand);
-    const dunes = (sand - .47) * 6 + (drift - .5) * (.55 + 1.1 * warp);
-    const ridge = landN(x / 38 + warp, y / 26) + .18 * landN(x / 9, y / 9);
-    const rocks = sstep(.77, .98, ridge) * (3 + 9 * warp) * sstep(13, 49, d);
-    let h = base * (1 - sstep(22, 58, d)) - .65 + dunes * sstep(2, 36, d) + rocks;
-    if (gfxActive.terrain < 2 && d > 3 && min(i, j, N - i, N - j) * cell > 120) {
-      const ledge = landN(x / 23 + warp, y / 16);
-      h += sstep(3, 26, d) * 1.5 * sstep(.59, .79, ledge);
-      if (gfxActive.terrain === 0) h += sstep(5, 23, d) * (landN(x / 7, y / 7) - .5) * .55;
-    }
-    // Drop the perimeter below the horizon without painting sky over solid rock.
-    const rim = 1 - sstep(0, 115, min(i, j, N - i, N - j) * cell);
-    H[a] = holeLand(tr, x, y, min(h, cap[a])) - 65 * rim * rim;
-  }
-  // One winding channel per continuous gap, crossing the road at right angles.
-  for (let k = 0; k < tr.n; k++) {
-    if (!(tr.gap[k] & 4) || (tr.gap[(k + tr.n - 1) % tr.n] & 4)) continue;
-    let b = k;
-    do { b = (b + 1) % tr.n; } while (tr.gap[b] & 4);
-    const x = (tr.px[k] + tr.px[b]) / 2, y = (tr.py[k] + tr.py[b]) / 2;
-    const half = hypot(tr.px[b] - x, tr.py[b] - y), reach = 185 + half;
-    const endX = min(N, floor((x + reach - x0) / cell)), endY = min(N, floor((y + reach - y0) / cell));
-    for (let j = max(0, ceil((y - reach - y0) / cell)); j <= endY; j++) {
-      for (let i = max(0, ceil((x - reach - x0) / cell)); i <= endX; i++) {
-        const a = j * (N + 1) + i, u = x0 + i * cell - x, v = y0 + j * cell - y;
-        const side = v * tr.dx[k] - u * tr.dy[k], span = abs(side);
-        const bend = sstep(tr.w[k], 65, span) * (13 * sin(side * .056) + 6 * sin(side * .12));
-        const across = abs(u * tr.dx[k] + v * tr.dy[k] - bend);
-        const bank = across - half - 2 - 5 * landN(u / 11, v / 11);
-        if (span > 180 || bank > 13) continue;
-        const depth = (1 - sstep(110, 180, span)) * (1 - sstep(0, 13, bank));
-        const protect = span <= tr.w[k] + 8 ? 1 : sstep(0, 12, distance[a]);
-        const floorZ = min(tr.pz[k], tr.pz[b]) - 20 - 5 * landN(u / 16, v / 16);
-        H[a] = mix(H[a], min(H[a], floorZ), depth * protect);
-      }
-    }
-  }
-  return clear;
-}
 // Clusters of split sandstone, rooted at grid vertices. Keep the whole
 // footprint outside the road, including elevated decks and jump corridors.
 function mojaveStone(tr, v, clear, N, cell) {
@@ -3599,9 +3527,8 @@ function mojaveStone(tr, v, clear, N, cell) {
   return { verts, ids };
 }
 function groundMesh(tr, basin = false) {
-  const sink = groundSink(tr), span = tr.gspan, cx = tr.gx, cy = tr.gy, N = TERR_N, cell = span / N;
-  const H = new Float32Array((N + 1) * (N + 1));
-  const clear = basin && mojaveLand(tr, H, N, cell);
+  const sink = groundSink(tr), span = tr.gspan, cx = tr.gx, cy = tr.gy, N = basin ? BASIN_N : TERR_N, cell = span / N;
+  const { H, clear } = basin ? mojaveLand(tr) : { H: new Float32Array((N + 1) ** 2) };
   if (!basin) for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = trackGround(tr, cx + (i / N - 0.5) * span, cy + (j / N - 0.5) * span, sink);
   const v = new Float32Array((N + 1) * (N + 1) * 6), ix = new Uint32Array(N * N * 6);
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
@@ -3609,12 +3536,28 @@ function groundMesh(tr, basin = false) {
     let nx = (h(i - 1, j) - h(i + 1, j)) / (2 * cell), ny = (h(i, j - 1) - h(i, j + 1)) / (2 * cell); const l = hypot(nx, ny, 1);
     v[o] = cx + (i / N - 0.5) * span; v[o + 1] = cy + (j / N - 0.5) * span; v[o + 2] = H[j * (N + 1) + i]; v[o + 3] = nx / l; v[o + 4] = ny / l; v[o + 5] = 1 / l;
   }
-  for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; ix[k++] = a; ix[k++] = a + 1; ix[k++] = b + 1; ix[k++] = a; ix[k++] = b + 1; ix[k++] = b; }
+  // Keep the contact triangles near the track at every setting. Distant blocks
+  // share their full perimeter with neighbours so coarser fans cannot leave cracks.
+  const step = basin ? [1, 4, 8][gfxActive.terrain] : 1;
+  let count = 0;
+  for (let j = 0; j < N; j += step) for (let i = 0; i < N; i += step) {
+    const start = j * (N + 1) + i, mid = start + step / 2 * (N + 2);
+    if (step > 1 && clear[mid] >= 60) {
+      let a = start;
+      for (const delta of [1, N + 1, -1, -N - 1]) for (let k = 0; k < step; k++) {
+        ix[count++] = mid; ix[count++] = a; a += delta; ix[count++] = a;
+      }
+    } else for (let y = 0; y < step; y++) for (let x = 0; x < step; x++) {
+      const a = start + y * (N + 1) + x, b = a + N + 1;
+      ix[count++] = a; ix[count++] = a + 1; ix[count++] = b + 1;
+      ix[count++] = a; ix[count++] = b + 1; ix[count++] = b;
+    }
+  }
   if (basin) {
     const { verts, ids } = mojaveStone(tr, v, clear, N, cell);
-    const all = new Float32Array(v.length + verts.length), ind = new Uint32Array(ix.length + ids.length);
-    all.set(v); all.set(verts, v.length); ind.set(ix);
-    for (let k = 0; k < ids.length; k++) ind[ix.length + k] = ids[k] + v.length / 6;
+    const all = new Float32Array(v.length + verts.length), ind = new Uint32Array(count + ids.length);
+    all.set(v); all.set(verts, v.length); ind.set(ix.subarray(0, count));
+    for (let k = 0; k < ids.length; k++) ind[count + k] = ids[k] + v.length / 6;
     return { vb: vbuf(all), ib: vbuf(ind, BU.INDEX), n: ind.length };
   }
   return { vb: vbuf(v), ib: vbuf(ix, BU.INDEX), n: ix.length };

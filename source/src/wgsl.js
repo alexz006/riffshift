@@ -7,7 +7,7 @@ struct Frame {
   sun: vec4f,     /* sun direction, w: 1 with shadow map */
   sunCol: vec4f,  /* sun light, w: shadow texel */
   fog: vec4f,     /* haze density per m, exposure, glow, start lights (0..5 red, 6 green) */
-  trk: vec4f,     /* lap length, pad count, unused, road half width */
+  trk: vec4f,     /* lap length, pad count, tracked car count, road half width */
   jmp: array<vec4f, 2>, /* four jumps: rise start and lip, m from start */
   hor: vec4f, zen: vec4f, /* sky at horizon and zenith */
   soil: vec4f,    /* land tint; w: NeoMojara basin */
@@ -17,6 +17,7 @@ struct Frame {
   sty: vec4f,     /* x road style; y height where things under the road start to fade, z fade span m (0 off); w 1 at night */
   pads: array<vec4f, 8>,
   detail: vec4f,  /* x: surface detail distance multiplier */
+  tread: array<vec4f, 24>, /* per tracked car: belt centre and half length, forward and belt offset, up and belt half width */
 };
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var shT: texture_depth_2d;
@@ -129,15 +130,47 @@ fn haze(c: vec3f, wp: vec3f) -> vec3f {
   if (F.pano.x > 0.) { let m = mist(v / l, l, 0.); var cc = mix(F.pfog.rgb, c, k); if (F.sty.z > 0.) { cc = mix(cc, mix(F.pfog.rgb, F.pdeep.rgb, .45), .93 * smoothstep(0., F.sty.z, F.sty.y - wp.z)); } return m.rgb + m.a * cc; }
   return mix(f, c, k);
 }
+fn treadEdge(p: vec2f, q: vec2f, h: vec2f) -> f32 {
+  let iq = 1. / select(q, vec2f(1e-4), abs(q) < vec2f(1e-4)); let g = vec2f(q.x - q.y, q.x + q.y); let ig = 1. / select(g, vec2f(1e-4), abs(g) < vec2f(1e-4)); let k = h.x - h.y;
+  var t = array<f32, 8>(0., 1., -p.x * iq.x, -p.y * iq.y, (k - p.x + p.y) * ig.x, (k - p.x - p.y) * ig.y, -(k + p.x + p.y) * ig.y, -(k + p.x - p.y) * ig.x);
+  var e = 9.;
+  for (var j = 0; j < 8; j++) { let a = abs(p + q * clamp(t[j], 0., 1.)) - h; e = min(e, max(a.x, a.y)); }
+  return e;
+}
+fn treadShade(wp: vec3f) -> f32 {
+  var s = 1.; let v = vec3f(F.sun.xy * (.55 / max(F.sun.z, .2)), 0.);
+  for (var i = 0; i < i32(F.trk.z); i++) {
+    let c = F.tread[i * 3]; let f = F.tread[i * 3 + 1]; let u = F.tread[i * 3 + 2]; let d = wp - c.xyz;
+    if (dot(d, d) > 12.) { continue; }
+    let w = cross(u.xyz, f.xyz); let p = vec2f(dot(d, f.xyz), dot(d, w)); let q = vec2f(dot(v, f.xyz), dot(v, w)); let h = vec2f(c.w, u.w);
+    let e = min(treadEdge(p - vec2f(0., f.w), q, h), treadEdge(p + vec2f(0., f.w), q, h));
+    s = min(s, max(smoothstep(0., .04, e), smoothstep(.06, .14, abs(dot(d, u.xyz) + .03))));
+  }
+  return s;
+}
 fn shadow(wp: vec3f, n: vec3f) -> f32 {
   if (F.sun.w < .5) { return 1.; }
+  let t = treadShade(wp);
   let p = F.sunVP * vec4f(wp + n * .08, 1.);
   let uv = p.xy * vec2f(.5, -.5) + .5;
   let e = max(abs(p.x), abs(p.y));
-  if (p.z <= 0. || p.z >= 1.) { return 1.; }
+  if (p.z <= 0. || p.z >= 1.) { return t; }
   var s = 0.;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { s += textureSampleCompareLevel(shT, shS, uv + vec2f(f32(x), f32(y)) * F.sunCol.w * 1.2, p.z - .0002); } }
-  return mix(s / 9., 1., smoothstep(select(.9, .55, F.soil.w > .5), 1., e));
+  return min(t, mix(s / 9., 1., smoothstep(select(.9, .55, F.soil.w > .5), 1., e)));
+}
+/* shadow on the road and the ground: the depth of each tap follows the plane of the surface */
+fn groundShadow(wp: vec3f, n: vec3f) -> f32 {
+  if (F.sun.w < .5) { return 1.; }
+  let t = treadShade(wp);
+  let p = F.sunVP * vec4f(wp, 1.);
+  if (p.z <= 0. || p.z >= 1.) { return t; }
+  let uv = p.xy * vec2f(.5, -.5) + .5; let e = max(abs(p.x), abs(p.y));
+  let m = transpose(mat3x3f(F.sunVP[0].xyz, F.sunVP[1].xyz, F.sunVP[2].xyz)); let a = cross(m[1], n); let b = cross(n, m[0]); let det = dot(m[0], a);
+  let lo = .15 * length(m[0]) * length(m[1]); let g = vec2f(dot(m[2], a), -dot(m[2], b)) * 2. / select(-max(-det, lo), max(det, lo), det >= 0.);
+  var s = 0.;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = vec2f(f32(x), f32(y)) * F.sunCol.w * 1.2; s += textureSampleCompareLevel(shT, shS, uv + o, p.z + dot(g, o) - .00003); } }
+  return min(t, mix(s / 9., 1., smoothstep(select(.9, .55, F.soil.w > .5), 1., e)));
 }
 /* surface lighting: sun with shadow, sky and ground ambient, sky reflection */
 fn lit(alb: vec3f, n: vec3f, v: vec3f, rough: f32, metal: f32, sh: f32, ao: f32) -> vec3f {
@@ -198,7 +231,7 @@ const basinDetail = ${2 - gfxActive.terrain};
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) @interpolate(flat) stone: u32 };
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @builtin(vertex_index) id: u32) -> VO {
   /* groundMesh appends outcrops after the regular terrain grid. */
-  return VO(F.vp * vec4f(p, 1.), p, n, select(0u, 1u, id >= ${(TERR_N + 1) ** 2}u));
+  return VO(F.vp * vec4f(p, 1.), p, n, select(0u, 1u, id >= ${(BASIN_N + 1) ** 2}u));
 }
 /* World-space bedding, mineral tint and shallow relief, continuous across faces. */
 fn sandstone(w: vec3f, footprint: f32) -> vec4f {
@@ -292,11 +325,11 @@ fn sandstone(w: vec3f, footprint: f32) -> vec4f {
         let slope = (dh.x * a + dh.y * b) * sign(det) / max(abs(det), .0000001);
         n = normalize(n - slope * relief / max(1.,length(slope)));
       }
-      let light = lit(mat.rgb, n, v, .91, 0., shadow(i.wp,n), 1.);
+      let light = lit(mat.rgb, n, v, .91, 0., groundShadow(i.wp,n), 1.);
       return vec4f(haze(light + mat.rgb * vec3f(.24,.17,.12), i.wp), 1.);
     }
   }
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, mix(rough, .8, steep), 0., sh, 1.);
   if (F.soil.w > .5 && F.pano.x > 0.) {
     let strata = .5 + .5 * sin(i.wp.z * 5. + big * 14. + fine * 1.4);
@@ -438,7 +471,7 @@ fn roadCinder(i: VO) -> vec4f {
   glow = glow * (1. - ramp * .7) + max(arrow * 1.3, lip * 2.2);
   let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .035 * near + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * .1 * near);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(1., .34, .05) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(1., .6, .24) * pale * .5;
   return vec4f(haze(c, i.wp), 1.);
 }
@@ -514,7 +547,7 @@ fn roadBrine(i: VO) -> vec4f {
   glow = glow * (1. - ramp * .7) + max(arrow * 1.3, lip * 2.2);
   let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * (.015 + .1 * max(frost, dust)) * near);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(iceTone(alb), n, v, rough, 0., sh, 1.) + vec3f(.1, .7, 1.) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(.55, .9, 1.) * pale * .9;
   return vec4f(haze(c, i.wp), 1.);
 }
@@ -588,7 +621,7 @@ fn roadVerdi(i: VO) -> vec4f {
   let near = fine;
   /* plate tilt and dish, patina bumps */
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .05 * near + vec3f(fu / 1.8, fx / 1.15, 0.) * .03 * near * (1. - smoothstep(.0, .35, ed)) + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * (.05 + .12 * pa) * near);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, metal, sh, 1.) + vec3f(.2, 1., .62) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(1., .75, .45) * lit1 * .12;
   return vec4f(haze(c, i.wp), 1.);
 }
@@ -655,7 +688,7 @@ fn roadOchre(i: VO) -> vec4f {
   glow = glow * (1. - ramp * .7) + max(arrow * 1.2, lip * 2.);
   let flat = (1. - cover) * (1. - kerb);
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .06 * fine * flat + vec3f(vnoise(p * 12.) - .5, vnoise(p * 12. + 13.) - .5, 0.) * .14 * (1. - flat) * fine + vec3f(.8, .6, 0.) * wave.y * .2 * tongue);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(1., .48, .1) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2));
   return vec4f(haze(c, i.wp), 1.);
 }
@@ -717,7 +750,7 @@ fn roadAsh(i: VO) -> vec4f {
   glow = glow * (1. - ramp * .7) + max(arrow * 1.2, lip * 2.);
   let flat = (1. - cover) * (1. - kerb);
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .07 * fine * flat + vec3f(vnoise(p * 12.) - .5, vnoise(p * 12. + 13.) - .5, 0.) * .12 * (1. - flat) * fine);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(.8, .42, 1.) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2));
   return vec4f(haze(c, i.wp), 1.);
 }
@@ -760,7 +793,7 @@ fn roadForge(i: VO) -> vec4f {
     let arrow=abs(fract((s-a)/5.+abs(x)/(hw*1.1))-.5);
     glow+=vec3f(1.,.49,.065)*(ramp*(1.-smoothstep(.035,.075+ps*.2,arrow))*1.6+band(s-b,.16,ps)*1.3);
   }
-  let c=lit(alb,n,v,.72+.18*slag-.11*wear,.22,shadow(i.wp,n),1.)*.72+glow;
+  let c=lit(alb,n,v,.72+.18*slag-.11*wear,.22,groundShadow(i.wp,n),1.)*.72+glow;
   return vec4f(haze(c,i.wp),1.);
 }
 fn roadBase(i: VO) -> vec4f {
@@ -813,7 +846,7 @@ fn roadBase(i: VO) -> vec4f {
   /* surface bumps */
   let near = 1. - smoothstep(25., 90., dist / F.detail.x);
   n = normalize(n + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * .16 * near);
-  let sh = shadow(i.wp, n);
+  let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.);
   return vec4f(haze(c, i.wp), 1.);
 }

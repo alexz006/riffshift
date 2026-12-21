@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as S from '../../server/sim.mjs';
 
 const counts = [[0,0,0,0,0,0], [0,0,0,0,0,0], [1,1,1,1,1,1],
-  [0,0,0,1,0,1], [1,1,2,2,1,2], [3,2,2,3,2,2]];
+  [0,1,0,1,1,1], [1,1,2,2,1,2], [3,2,2,3,2,2]];
 assert.deepEqual(S.SHAPE_ROWS.map(row => row.map(p => p.nx)), counts);
 for (const [p,row] of S.SHAPE_ROWS.entries()) {
   for (const [index,plan] of row.entries()) {

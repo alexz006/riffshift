@@ -2,7 +2,7 @@
 const SUN = (() => { const a = 24 * D2R, h = 205 * D2R; return [cos(a) * cos(h), cos(a) * sin(h), sin(a)]; })(); // direction to the sun
 const SUN_COL = [9.2, 6.2, 3.9];
 const INST_MAX = 2400, INST_F = 28; // per instance: matrix, tint, damage, part place
-const frameF = new Float32Array(140), frameU = ubuf(frameF.byteLength, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
+const frameF = new Float32Array(236), frameU = ubuf(frameF.byteLength, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
 const instF = new Float32Array(INST_MAX * INST_F), instB = device.createBuffer({ size: instF.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const mVP = new Float32Array(16), mV = new Float32Array(16), mP = new Float32Array(16), mIVP = new Float32Array(16), mSun = new Float32Array(16), mTmp = new Float32Array(16);
 
@@ -568,7 +568,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     }
   }
   // tracked car: undamaged units and belt links moved by wheel roll
-  const iRig = [], iBelt = [];
+  const iRig = [], iBelt = []; let nt = 0;
   for (let i = 0; i < n; i++) {
     const kit = kitOf(race.desc[i].type); if (!kit.rig) continue;
     const o = i * CAR_N, d = race.desc[i], B = kit.belt, sp = B.per / B.n, L = B.loop.length;
@@ -581,6 +581,12 @@ function sceneDraw(cam, race, cars, lamps, time) {
       let a = 0, sx = 0, sxx = 0, sy = 0, syy = 0, xm = 0; for (let w = 0; w < 4; w++) xm += d.wx[w] / 4;
       for (let w = 0; w < 4; w++) { const dv = (d.wz - max(cars[o + C_SUSP + w], WHEEL_TOP)) - (d.wheelR - d.restZ), x = d.wx[w] - xm, y = d.wy[w]; a += dv / 4; sx += dv * x; sxx += x * x; sy += dv * y; syy += y * y; }
       const bx = sx / sxx, by = sy / syy; rigT.set([1, 0, bx, 0, 0, 1, by, 0, 0, 0, 1, 0, 0, 0, a - bx * xm, 1]); mat4Mul(rigM, poseM, rigT); poseM.set(rigM); instF.set(rigM, iRig[i] * INST_F); }
+    if (nt < 8) { const M = rigM, z = B.z + CAR_DROP, fl = hypot(M[0], M[1], M[2]), fx = M[0] / fl, fy = M[1] / fl, fz = M[2] / fl, ux = fy * M[6] - fz * M[5], uy = fz * M[4] - fx * M[6], uz = fx * M[5] - fy * M[4], ul = hypot(ux, uy, uz);
+      // the footprint reaches the line where the belt hides the ground from the camera
+      const ex = cam.ex - M[12], ey = cam.ey - M[13], ez = cam.ez - M[14], cx = (ex * fx + ey * fy + ez * fz) / fl, cy = (ex * M[4] + ey * M[5] + ez * M[6]) / fl / fl, cz = (ex * ux + ey * uy + ez * uz) / ul / fl - z, near = (d) => max(0, min(1, (d / (hypot(d, cy) || 1) - .3) / .4)); let a = B.x0, b = B.x1;
+      for (const [px, h] of B.rise) { if (h >= cz) continue; const at = cx + (px - cx) * cz / (cz - h); if (px < B.x0 && px >= cx) a = min(a, at); else if (px > B.x1 && px <= cx) b = max(b, at); }
+      a = B.x0 + (a - B.x0) * near(B.x0 - cx); b = B.x1 + (b - B.x1) * near(cx - B.x1); const x = (a + b) / 2;
+      frameF.set([M[0] * x + M[8] * z + M[12], M[1] * x + M[9] * z + M[13], M[2] * x + M[10] * z + M[14], (b - a) / 2, fx, fy, fz, B.y, ux / ul, uy / ul, uz / ul, .208], 140 + 12 * nt++); }
     for (const s of [1, -1]) {
       let w = 0; for (let q = 0; q < 4; q++) if (d.wy[q] * s > 0) w = q;
       // accumulate wheel angle steps
@@ -596,6 +602,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
       }
     }
   }
+  frameF[66] = nt; Q.writeBuffer(frameU, 0, frameF);
   // Havex fans, counter-rotating with engine speed
   const iFan = [], fdt = clamp(time - fanTime, 0, 0.1); fanTime = time;
   for (let i = 0; i < n; i++) {

@@ -195,9 +195,23 @@ for (const [name, expected] of Object.entries({
 const tr = S.trackMake(seed);
 {
   const crossing = S.trackMake(1591331398, 3);
-  const wheel = (x, y, hint) => S.trackRay(crossing, x, y, 5, 0, 0, -1, 2, hint) ? S.TR_HIT[4] : -1;
-  check(wheel(-141, -11, 482) === 580 && wheel(-144, -14, 577) === 483, 'wheel support across both arms of a level crossing');
-  check(wheel(-140, -14, 482) === -1 && wheel(-140, -14, 577) === -1, 'no phantom pavement beyond the crossing corner');
+  const n = crossing.n, near = (i, x, y) => { for (let k = -14; k <= 14; k++) if (S.trackOver(crossing, (i + k + n) % n, x, y, 0)) return true; return false; };
+  let rays = 0, held = 0, corners = 0, phantom = 0;
+  for (let i = 0; i < n; i++) {
+    const o = crossing.crossRoad[i], j = (i + 1) % n; if (o < 0) continue;
+    // side below 1 is on the road, above 1 is beside it
+    for (const side of [-1.2, -.8, 0, .8, 1.2]) for (const c of [.1, .5, .9]) {
+      const x = crossing.px[i] + (crossing.px[j] - crossing.px[i]) * c - crossing.dy[i] * side * crossing.w[i];
+      const y = crossing.py[i] + (crossing.py[j] - crossing.py[i]) * c + crossing.dx[i] * side * crossing.w[i];
+      const off = Math.abs(side) > 1; if (off && (near(i, x, y) || near(o, x, y))) continue;
+      for (const hint of [i, o]) {
+        const hit = S.trackRay(crossing, x, y, S.trackSheetZ(crossing, i, x, y) + 2, 0, 0, -1, 4, hint);
+        if (off) { corners++; if (hit) phantom++; } else { rays++; if (hit) held++; }
+      }
+    }
+  }
+  check(rays > 0 && held === rays, 'wheel support across both arms of a level crossing', held + ' of ' + rays);
+  check(corners > 0 && !phantom, 'no phantom pavement beyond the crossing corner', phantom + ' of ' + corners);
 }
 {
   const r = S.raceMake({ track: tr, cars: 2, money: true });

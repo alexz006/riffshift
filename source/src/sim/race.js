@@ -636,11 +636,40 @@ function raceStep(race, btn, steer, level) {
   }
 }
 
+// A tilted car can touch a dune with one wheel while its centre is still over a hollow.
+function carTouchesSand(tr, C, o, d) {
+  cbBasis(C, o);
+  for (let w = 0; w < 4; w++) {
+    const u = d.wx[w], v = d.wy[w], h = d.wz - C[o + C_SUSP + w];
+    const x = C[o + C_PX] + cb00 * u + cb01 * v + cb02 * h;
+    const y = C[o + C_PY] + cb10 * u + cb11 * v + cb12 * h;
+    const z = C[o + C_PZ] + cb20 * u + cb21 * v + cb22 * h;
+    if (z - d.wheelR <= sandHeight(tr, x, y)) return true;
+  }
+  return false;
+}
+
+// a car on the road 7 to 12 tiles ahead of its last counted tile, with one plain bend between them
+function cornerCut(tr, C, o, last, cur) {
+  if (last < 0 || cur <= last + 6 || cur > last + 12 || C[o + C_VX] * tr.dx[cur] + C[o + C_VY] * tr.dy[cur] <= 0) return false;
+  let turn = 0, dir = 0;
+  for (let i = last; i <= cur; i++) {
+    if (tr.gap[i] || tr.under[i] || tr.deck[i] || tr.crossRoad[i] >= 0) return false;
+    if (i === last) continue;
+    const bend = tr.dx[i - 1] * tr.dy[i] - tr.dy[i - 1] * tr.dx[i];
+    if (abs(bend) > .001) { if (bend * dir < 0) return false; dir = sign(bend); }
+    turn += abs(bend);
+  }
+  return turn > .05 && turn < 1.65;
+}
+
 // Track position, laps, wrong way, falling off (CarState::Update).
 function raceProgress(race, ci) {
   const C = race.cars, o = ci * CAR_N, tr = race.track, n = tr.n, x = C[o + C_PX], y = C[o + C_PY], z = C[o + C_PZ];
-  const was = C[o + C_HINT], cur = trackFind(tr, x, y, z, was);
+  const cur = trackFind(tr, x, y, z, C[o + C_HINT]);
   C[o + C_TILE] = cur; if (cur >= 0) C[o + C_HINT] = cur;
+  // a car deep under the road goes back before this tile counts
+  if (cur >= 0 && !tr.under[cur] && !(tr.gap[cur] & 4) && z < trackZ(tr, cur, trackCoord(tr, cur, x, y)) - 3) { race.onFall?.(ci); raceRestore(race, ci); return; }
   let last = C[o + C_LAST], progress = cur;
   // Car above trackFind's height window:
   // follow the local road directly below, keep the wheel hints.
@@ -656,7 +685,7 @@ function raceProgress(race, ci) {
   }
   if (progress >= 0 && progress !== last) {
     const ahead = last < 0 ? 0 : (progress - last + n) % n;
-    if (last < 0 || (ahead >= 1 && ahead <= maxAdvance)) {
+    if (last < 0 || (ahead >= 1 && ahead <= maxAdvance) || cornerCut(tr, C, o, last, cur)) {
       const lapped = last >= 0 && progress < last; // wrapped to the start
       C[o + C_LAST] = last = progress; C[o + C_LASTX] = 0.5;
       if (lapped) {
@@ -680,9 +709,13 @@ function raceProgress(race, ci) {
       if (back > 20) C[o + C_INV] = 1;
     } else { C[o + C_INV0] = -1; C[o + C_INV] = 0; }
   }
-  // Reset a car under the road or with wheels on the ground off it.
-  if (cur >= 0 && !tr.under[cur] && !(tr.gap[cur] & 4) && z < trackZ(tr, cur, trackCoord(tr, cur, x, y)) - 3) { race.onFall?.(ci); raceRestore(race, ci); return; }
-  if (cur < 0 || (tr.gap[cur] & 4 && !tr.under[cur])) { const d = race.desc[ci]; if (z + d.wz - d.travel - d.wheelR <= trackGround(tr, x, y)) { race.onFall?.(ci); raceRestore(race, ci); return; } }
+  // Reset a car with wheels on the ground off the road.
+  if (cur < 0 || (tr.gap[cur] & 4 && !tr.under[cur])) {
+    const d = race.desc[ci];
+    const touched = PLANETS[tr.planet].key === 'ochre' ? carTouchesSand(tr, C, o, d)
+      : z + d.wz - d.travel - d.wheelR <= trackGround(tr, x, y);
+    if (touched) { race.onFall?.(ci); raceRestore(race, ci); return; }
+  }
   if (z < tr.zmin - RACE_DEEP) { race.onFall?.(ci); C[o + C_DEAD] = RACE_RESTORE; }
 }
 
