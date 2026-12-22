@@ -2,7 +2,7 @@
 const SUN = (() => { const a = 24 * D2R, h = 205 * D2R; return [cos(a) * cos(h), cos(a) * sin(h), sin(a)]; })(); // direction to the sun
 const SUN_COL = [9.2, 6.2, 3.9];
 const INST_MAX = 2400, INST_F = 28; // per instance: matrix, tint, damage, part place
-const frameF = new Float32Array(236), frameU = ubuf(frameF.byteLength, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
+const frameF = new Float32Array(248), frameU = ubuf(frameF.byteLength, 'frame'), postF = new Float32Array(4), postU = ubuf(16, 'post');
 const instF = new Float32Array(INST_MAX * INST_F), instB = device.createBuffer({ size: instF.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const mVP = new Float32Array(16), mV = new Float32Array(16), mP = new Float32Array(16), mIVP = new Float32Array(16), mSun = new Float32Array(16), mTmp = new Float32Array(16);
 
@@ -89,14 +89,15 @@ const VB_MESH = [
 const VB_PLAIN = [{ arrayStride: 44, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x3' }, { shaderLocation: 3, offset: 36, format: 'float32x2' }] }];
 const VB_GROUND = [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }];
 const scenePipe = (label, code, buffers, o = {}) => { const m = mod(code, label); return RP({ label, layout: frameLay, vertex: { module: m, entryPoint: 'vs', buffers }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: o.blend ? { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } : undefined }] },
-  primitive: { topology: 'triangle-list', cullMode: o.cull || 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: !o.sky && !o.blend, depthCompare: o.sky ? 'less-equal' : 'less' }, multisample: { count: MSAA } }); };
+  primitive: { topology: 'triangle-list', cullMode: o.cull || 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: !o.sky && (!o.blend || !!o.writeDepth), depthCompare: o.sky ? 'less-equal' : 'less' }, multisample: { count: MSAA } }); };
 const shadowPipe = (label, entry, buffers) => RP({ label, layout: shadowLay, vertex: { module: mod(SHADOW_WGSL, label), entryPoint: entry, buffers },
   primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.5 } });
 const postPipe = (label, code, format, blend) => { const m = mod(code, label); return RP({ label, layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format, blend }] } }); };
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 await say('Compiling shaders', 0.55, 2500);
-const [pSky, pGround, pRoad, pWall, pMesh, pShMesh, pShPlain, pShGround, pBloom0, pBloomD, pBloomU, pComp, pHalf] = await Promise.all([
+const [pSky, pGround, pRoad, pWall, pMesh, pDrift, pShMesh, pShPlain, pShGround, pBloom0, pBloomD, pBloomU, pComp, pHalf] = await Promise.all([
   scenePipe('sky', SKY_WGSL, [], { sky: 1 }), scenePipe('ground', TERRAIN_WGSL, VB_GROUND), scenePipe('road', ROAD_WGSL, VB_PLAIN), scenePipe('walls', WALL_WGSL, VB_PLAIN), scenePipe('cars', MESH_WGSL, VB_MESH, { cull: 'back' }),
+  scenePipe('drift edges', MESH_WGSL, VB_MESH, { cull: 'back', blend: true, writeDepth: true }),
   SH_N ? shadowPipe('shadow of cars', 'vsMesh', VB_MESH) : null, SH_N ? shadowPipe('shadow of walls', 'vsPlain', [{ arrayStride: 44, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }]) : null,
   SH_N ? shadowPipe('shadow of terrain', 'vsPlain', VB_GROUND) : null,
   postPipe('glow first', BLOOM_FIRST, HDR), postPipe('glow down', BLOOM_DOWN, HDR), postPipe('glow up', BLOOM_UP, HDR, ADD), postPipe('tone', COMPOSITE_WGSL, FMT), postPipe('half size', HALF_WGSL, 'rgba8unorm-srgb')]);
@@ -234,7 +235,7 @@ const gGate6 = mPack(gateMesh6(TRACK_HW)), gLamp6 = mPack(lampMesh6());
 const gGate5 = mPack(gateMesh5()), gLamp5 = mPack(lampMesh5()); // style 5: segmented ring and light channels
 const gGate3 = mPack(gateMesh3(TRACK_HW)), gLamp3 = mPack(lampMesh3()); // style 3: bronze arch, bell lamps
 const gGate2 = mPack(gateMesh2(TRACK_HW)); // style 2: ice gate
-const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map((P) => mPack(P.ice ? iceMesh() : P.lava ? poolMesh(P.oil) : oilMesh(P.oil))), gSlow = PLANETS.map((P) => mPack(P.pool ? poolMesh(P.pool) : slowMesh(P.heap))), gItem = [oilMesh(), fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
+const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map((P) => mPack(P.ice ? iceMesh() : P.lava ? poolMesh(P.oil) : oilMesh(P.oil))), gSlow = PLANETS.map((P) => mPack(P.pool ? poolMesh(P.pool) : P.key === 'brine' || P.key === 'ochre' ? driftMesh(P.key === 'ochre') : slowMesh(P.heap))), gItem = [oilMesh(), fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
 const pAsh = FX_ASH ? await (() => { const m = mod(ASH_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'ash');
   return RP({ label: 'ash', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })() : null;
@@ -289,7 +290,7 @@ function roadLie(tr, i, x, y, r) {
   roadLieOut[0] = max(zc, (zf + zb) / 2, (zl + zr) / 2) + 0.01; roadLieOut[1] = nx / l; roadLieOut[2] = ny / l; roadLieOut[3] = 1 / l; return roadLieOut;
 }
 const rigM = new Float32Array(16), rigT = new Float32Array(16);
-const beltLast = new Float32Array(64), beltAt = new Float32Array(64); let beltRace = null; const fanAng = new Float32Array(32); let fanTime = 0; // tracked-car belts: last wheel angle and belt travel per side
+const beltLast = new Float32Array(64), beltAt = new Float32Array(64); let beltRace = null; const fanAng = new Float32Array(32); let fanTime = 0; const sway = new Float32Array(96); let swayTime = 0, swayRace = null; // tracked-car belts: last wheel angle and belt travel per side
 const wheelQ = new Float32Array(4), poseM = new Float32Array(16), locM = new Float32Array(16);
 // zero an instance's damage fields
 const instPlain = (k) => { instF.fill(0, k * INST_F + 20, k * INST_F + 28); };
@@ -565,6 +566,16 @@ function sceneDraw(cam, race, cars, lamps, time) {
   frameF[136] = gfxActive.distance / 100;
   frameF[137] = panoOn === tr.planet && PV(panoOn) === 'mojave2' ? 1 : 0;
   frameF[138] = trailTex.width / 1024;
+  // Paint windblown grains into the road itself, including on banked bends.
+  frameF.fill(0,236);
+  if (loosePlanet(tr)) {
+    for (let k=0, at=236; k < (race.items?.length || 0) && at < frameF.length; k++) {
+      const a = k*ITEM_N;
+      if (tr.items[a] !== IT_SLOW || race.items[k] === 255) continue;
+      frameF.set(tr.items.subarray(a+IT_X,a+IT_X+3),at);
+      frameF[at+3] = heapScale(race.items[k]); at += 4;
+    }
+  }
   Q.writeBuffer(frameU, 0, frameF);
   postF[0] = 0.62; postF[1] = BLOOM_LV ? 0.35 : 0; postF[2] = time % 64; Q.writeBuffer(postU, 0, postF);
   // instances: bodies, 4 wheels per car, gate, 5 lamps
@@ -608,7 +619,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     }
   }
   // tracked car: undamaged units and belt links moved by wheel roll
-  const iRig = [], iBelt = []; let nt = 0;
+  const iRig = [], iBelt = []; let nt = 0; const ease = swayRace === race ? 1 - exp(-20 * clamp(time - swayTime, 0, .1)) : 1; swayTime = time; swayRace = race;
   for (let i = 0; i < n; i++) {
     const kit = kitOf(race.desc[i].type); if (!kit.rig) continue;
     const o = i * CAR_N, d = race.desc[i], B = kit.belt, sp = B.per / B.n, L = B.loop.length;
@@ -620,7 +631,10 @@ function sceneDraw(cam, race, cars, lamps, time) {
     { // units and belts sit on the plane through the four wheels
       let a = 0, sx = 0, sxx = 0, sy = 0, syy = 0, xm = 0; for (let w = 0; w < 4; w++) xm += d.wx[w] / 4;
       for (let w = 0; w < 4; w++) { const dv = (d.wz - max(cars[o + C_SUSP + w], WHEEL_TOP)) - (d.wheelR - d.restZ), x = d.wx[w] - xm, y = d.wy[w]; a += dv / 4; sx += dv * x; sxx += x * x; sy += dv * y; syy += y * y; }
-      const bx = sx / sxx, by = sy / syy; rigT.set([1, 0, bx, 0, 0, 1, by, 0, 0, 0, 1, 0, 0, 0, a - bx * xm, 1]); mat4Mul(rigM, poseM, rigT); poseM.set(rigM); instF.set(rigM, iRig[i] * INST_F); }
+      const bx = sx / sxx, by = sy / syy; rigT.set([1, 0, bx, 0, 0, 1, by, 0, 0, 0, 1, 0, 0, 0, a - bx * xm, 1]); mat4Mul(rigM, poseM, rigT);
+      const q = (i & 31) * 3, to = [-1.5 * a, -3 * bx, 0], lim = [.05, .05, .07]; for (let j = 0; j < 3; j++) sway[q + j] += (clamp(to[j], -lim[j], lim[j]) - sway[q + j]) * ease;
+      rigT.set([1, 0, sway[q + 1], 0, 0, 1, sway[q + 2], 0, 0, 0, 1, 0, 0, 0, sway[q] - sway[q + 1] * xm, 1]); mat4Mul(mTmp, poseM, rigT); instF.set(mTmp, i * INST_F);
+      poseM.set(rigM); instF.set(rigM, iRig[i] * INST_F); }
     if (nt < 8) { const M = rigM, z = B.z + CAR_DROP, fl = hypot(M[0], M[1], M[2]), fx = M[0] / fl, fy = M[1] / fl, fz = M[2] / fl, ux = fy * M[6] - fz * M[5], uy = fz * M[4] - fx * M[6], uz = fx * M[5] - fy * M[4], ul = hypot(ux, uy, uz);
       // the footprint reaches the line where the belt hides the ground from the camera
       const ex = cam.ex - M[12], ey = cam.ey - M[13], ez = cam.ez - M[14], cx = (ex * fx + ey * fy + ez * fz) / fl, cy = (ex * M[4] + ey * M[5] + ez * M[6]) / fl / fl, cz = (ex * ux + ey * uy + ez * uz) / ul / fl - z, near = (d) => max(0, min(1, (d / (hypot(d, cy) || 1) - .3) / .4)); let a = B.x0, b = B.x1;
@@ -679,9 +693,9 @@ function sceneDraw(cam, race, cars, lamps, time) {
     // lie on the drawn road
     const f = roadLie(race.track, clamp(M[q + M_H] | 0, 0, race.track.n - 1), M[q + M_X], M[q + M_X + 1], 0.5), mz = max(M[q + M_X + 2], f[0]), nx = f[1], ny = f[2], nz = f[3], l = hypot(-ny, nx, 1 + nz) || 1;
     mat4Pose(instF, k * INST_F, M[q + M_X], M[q + M_X + 1], mz, -ny / l, nx / l, 0, (1 + nz) / l);
-    const armed = t >= MINE_ARM, on = armed ? (time * 3.2 + m * 0.37) % 1 < 0.22 : true;
+    const armed = t >= MINE_ARM, on = armed ? (time * 3.2 + m * 0.37) % 1 < 0.4 : true;
     if (M[q + M_K] === 3) for (let e = 0; e < 11; e++) instF[k * INST_F + e] *= 0.6;
-    instF.set([1, armed ? 0.05 : 0.5, 0.02, on ? 1.4 : 0.03], k * INST_F + 16); instPlain(k); k++;
+    instF.set([1, armed ? 0.05 : 0.5, 0.02, on ? 3 : 0.03], k * INST_F + 16); instPlain(k); k++;
   } }
   // road items: oil pools, spinning bonuses
   const iItem = [k, k, k, k, k, k, k, k, k];
@@ -691,12 +705,14 @@ function sceneDraw(cam, race, cars, lamps, time) {
       if (kind === 4) continue; // pads are part of the road
       const want = kind >= 6 ? IT_MONEY + kind - 6 : kind === 5 ? IT_SLOW : kind ? IT_FIX + kind - 1 : IT_OIL, flat = kind === 0 || kind === 5;
       for (let e = 0; e < S.length; e++) {
-        const a = e * ITEM_N; if (T[a] !== want || S[e] > 0) continue;
+        const a = e * ITEM_N; if (T[a] !== want || itemGone(tr, want, S[e])) continue;
+        const size = want === IT_SLOW ? heapScale(S[e]) : 1;
         const tl = T[a + IT_TILE]; let nx = T[a + IT_NX], ny = T[a + IT_NX + 1], nz = T[a + IT_NX + 2], pz = T[a + IT_X + 2];
-        if (flat) { const f = roadLie(race.track, tl, T[a + IT_X], T[a + IT_X + 1], 1.2); pz = max(pz, f[0]); nx = f[1]; ny = f[2]; nz = f[3]; } // on the drawn road
+        if (flat) { const f = roadLie(race.track, tl, T[a + IT_X], T[a + IT_X + 1], 1.2 * size); pz = max(pz, f[0]); nx = f[1]; ny = f[2]; nz = f[3]; } // on the drawn road
         const l = hypot(-ny, nx, 1 + nz) || 1, ax = -ny / l, ay = nx / l, aw = (1 + nz) / l;
         const sp = kind && kind !== 5 ? time * 1.7 + e : e * 2.4, cs = cos(sp / 2), sn = sin(sp / 2), up = flat ? 0 : 0.8 + 0.08 * sin(time * 2.2 + e);
         mat4Pose(instF, k * INST_F, T[a + IT_X] + nx * up, T[a + IT_X + 1] + ny * up, pz + nz * up, ax * cs + ay * sn, ay * cs - ax * sn, aw * sn, aw * cs);
+        if (size < 1) for (let j = 0; j < 12; j++) instF[k * INST_F + j] *= size;
         instF.set([1, 1, 1, 0], k * INST_F + 16); instPlain(k); k++;
       }
     }
@@ -796,14 +812,15 @@ function sceneDraw(cam, race, cars, lamps, time) {
   if (!cam.shotsOnly && !cam.thumbnail) damageSmoke(race,cars,cam);
   if (plumeCount) Q.writeBuffer(plumeBuffer,0,plumeData,0,plumeCount*trailStride);
   const sprayCount = drawTrails(e,cam,race,cars);
+  const softDrifts = loosePlanet(tr) && iItem[6] > iItem[5];
   const drawMeshes = (p, lights) => {
     p.setVertexBuffer(1, instB);
     const part = (g, count, first) => { p.setVertexBuffer(0, g.vb); p.setIndexBuffer(g.ib, 'uint32'); p.drawIndexed(g.n, count, 0, 0, first); };
-    if (!cam.shotsOnly) drawWorldMeshes(p, part);
+    if (!cam.shotsOnly) drawWorldMeshes(p, part, lights && softDrifts);
     for (let q = 0; q < 2; q++) if (iShot[q + 1] > iShot[q]) part(gShot[q], iShot[q + 1] - iShot[q], iShot[q]);
     if (nBall && lights) part(gBall, nBall, iBall); // lights cast no shadow
   };
-  const drawWorldMeshes = (p, part) => {
+  const drawWorldMeshes = (p, part, deferDrifts) => {
     for (let i = 0; i < n; i++) {
       const kit = kitOf(race.desc[i].type); part(kit.body, 1, i);
       if (kit.wheel) part(kit.wheel, 4, n + i * 4);
@@ -817,7 +834,7 @@ function sceneDraw(cam, race, cars, lamps, time) {
     if (nMine) { p.setVertexBuffer(0, gMine.vb); p.setIndexBuffer(gMine.ib, 'uint32'); p.drawIndexed(gMine.n, nMine, 0, 0, iMine); }
     if (nMine2) { p.setVertexBuffer(0, gMine2.vb); p.setIndexBuffer(gMine2.ib, 'uint32'); p.drawIndexed(gMine2.n, nMine2, 0, 0, iMine2); }
     if (nMine3) { p.setVertexBuffer(0, gMine3.vb); p.setIndexBuffer(gMine3.ib, 'uint32'); p.drawIndexed(gMine3.n, nMine3, 0, 0, iMine3); }
-    { const pl = clamp(race.track.planet | 0, 0, PLANETS.length - 1); for (let q = 0; q < 8; q++) if (iItem[q + 1] > iItem[q]) part(q === 0 ? gOil[pl] : q === 5 ? gSlow[pl] : gItem[q], iItem[q + 1] - iItem[q], iItem[q]); }
+    { const pl = clamp(race.track.planet | 0, 0, PLANETS.length - 1); for (let q = 0; q < 8; q++) if (!(deferDrifts && q === 5) && iItem[q + 1] > iItem[q]) part(q === 0 ? gOil[pl] : q === 5 ? gSlow[pl] : gItem[q], iItem[q + 1] - iItem[q], iItem[q]); }
   };
   const drawPlain = (p, g) => { p.setVertexBuffer(0, g.vb); p.setIndexBuffer(g.ib, 'uint32'); p.drawIndexed(g.n); };
   if (SH_N && !cam.shotsOnly) {
@@ -840,6 +857,13 @@ function sceneDraw(cam, race, cars, lamps, time) {
       p.setPipeline(pRoad); drawPlain(p, gRoad);
       if (gGround || !PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawPlain(p, gGround); }
       p.setPipeline(pSky); p.draw(3);
+      // The road colour underneath includes the actual scatter, tyre marks and shadows.
+      if (softDrifts) {
+        p.setPipeline(pDrift); p.setVertexBuffer(1, instB);
+        const g = gSlow[tr.planet];
+        p.setVertexBuffer(0,g.vb); p.setIndexBuffer(g.ib,'uint32');
+        p.drawIndexed(g.n, iItem[6]-iItem[5], 0, 0, iItem[5]);
+      }
     }
     p.end();
     { const sm = gSmoke && QS.get('smoke') !== '0', ash = gAsh && roadStyle(sceneTr.planet);

@@ -2841,7 +2841,7 @@ function mineMesh() {
   mCyl(m, [0, 0, 0], [0, 0, 0.05], 0.44, 0.46, 20, COL_IRON, 3); mCyl(m, [0, 0, 0.05], [0, 0, 0.13], 0.46, 0.36, 20, COL_IRON, 3, 0);
   mCyl(m, [0, 0, 0.13], [0, 0, 0.17], 0.36, 0.33, 20, [0.85, 0.6, 0.04], 1, 2); mCyl(m, [0, 0, 0.17], [0, 0, 0.2], 0.2, 0.17, 16, COL_TRIM, 1, 2);
   for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, c = cos(a), s = sin(a); mCyl(m, [c * 0.4, s * 0.4, 0.07], [c * 0.6, s * 0.6, 0.1], 0.05, 0.012, 6, COL_STEEL, 3, 2); }
-  mCyl(m, [0, 0, 0.2], [0, 0, 0.27], 0.085, 0.05, 12, [1, 1, 1], 7, 2);
+  mCyl(m, [0, 0, 0.2], [0, 0, 0.3], 0.15, 0.09, 12, [1, 1, 1], 7, 2);
   return m;
 }
 // ---- spike stars on the road
@@ -2858,12 +2858,43 @@ function ballMineMesh() {
   for (let k = 0; k <= 12; k++) { const a = -PI / 2 + PI * k / 12; prof.push([sin(a) * R, max(cos(a) * R, 0.001), k / 12]); }
   mAt(m, 0, 0, zc); mLathe(m, prof, 22, [0.5, 0.012, 0.012], 3); mAt(m);
   for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const a = R - 0.02, b = R + (z < 0 ? 0.1 : 0.14); mCyl(m, [x * a, y * a, zc + z * a], [x * b, y * b, zc + z * b], 0.075, 0.004, 10, COL_STEEL, 3, 0); }
-  mCyl(m, [0, 0, zc + R * 0.935], [0, 0, zc + R * 0.975], 0.112, 0.085, 16, [1, 1, 1], 7, 0);
+  mCyl(m, [0, 0, zc + R * 0.935], [0, 0, zc + R * 0.975], 0.17, 0.12, 16, [1, 1, 1], 7, 0);
   return m;
 }
 // ---- road items: oil pools and bonus signs
 // Slowing heap (sand, snow) in colour c
 const SLOW_HEAP = [[0, 0, 1.2, 0.1], [0.8, 0.5, 0.75, 0.07], [-0.85, 0.4, 0.66, 0.08], [-0.4, -0.85, 0.72, 0.06], [0.8, -0.65, 0.6, 0.07], [1.45, 0, 0.34, 0.04], [-1.3, -0.35, 0.36, 0.04]];
+// Visual spread only. The braking footprint stays independent of the skirt.
+const DRIFT_SPREAD = 1.35;
+// A single continuous surface. The buried skirt closes the fringe on slopes.
+function driftMesh(sand = false) {
+  const m = mNew(), N = 64, step = 4 / N, heights = new Float32Array((N+1)**2);
+  const at = (i,j) => i + j * (N+1);
+  for (let j=0; j<=N; j++) for (let i=0; i<=N; i++) {
+    const x = step*i-2, y = step*j-2;
+    const grain = landN(x*3+59, y*3) - .5, swell = landN(x*1.7,y*1.7+91) - .5;
+    let z = -.16;
+    for (const [cx,cy,r,h] of SLOW_HEAP) {
+      const t = hypot(x-cx,y-cy)/r + .14*swell + .09*grain;
+      const cap = 1 - sstep(.18,1.08,t);
+      const bank = h * (cx === 0 ? 5.3 : 2.9) * cap + .065 * (1-t) - .045;
+      // Smooth maximum joins wind-packed lobes without overlapping shells.
+      z = max(z, bank) + .025 * max(0, 1 - abs(z-bank)/.1)**2;
+    }
+    heights[at(i,j)] = z + (.105*swell + .055*grain) * sstep(-.05,.17,z);
+  }
+  for (let j=0; j<=N; j++) for (let i=0; i<=N; i++) {
+    const k = at(i,j), z = heights[k];
+    const nx = heights[at(max(0,i-1),j)] - heights[at(min(N,i+1),j)];
+    const ny = heights[at(i,max(0,j-1))] - heights[at(i,min(N,j+1))];
+    const slope = sand ? sstep(.01,.14,z) : 1;
+    const nz = 2*step*DRIFT_SPREAD, len = hypot(nx*slope,ny*slope,nz);
+    mVert(m,(step*i-2)*DRIFT_SPREAD,(step*j-2)*DRIFT_SPREAD,z,nx*slope/len,ny*slope/len,nz/len,[1,1,1],sand ? 30 : 29);
+    if (i && j && max(z,heights[k-1],heights[k-N-1],heights[k-N-2]) > -.08)
+      mQuad(m,k-N-2,k-N-1,k,k-1);
+  }
+  return m;
+}
 function slowMesh(c) {
   const m = mNew(), P = SLOW_HEAP;
   P.forEach(([x, y, r, h], k) => { const d = 0.9 + (k % 3) * 0.05, cc = [c[0] * d, c[1] * d, c[2] * d]; mCyl(m, [x, y, 0.002], [x, y, h * 0.5], r, r * 0.8, 20, cc, 28, 0); mCyl(m, [x, y, h * 0.5], [x, y, h], r * 0.8, r * 0.4, 20, cc, 28, 0); mCyl(m, [x, y, h], [x, y, h + 0.012], r * 0.4, 0.01, 20, cc, 28, 0); });

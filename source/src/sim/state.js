@@ -1,5 +1,5 @@
 // Race state as bytes, shared by server and browser.
-const STATE_PARTS = ['cars', 'mines', 'shots', 'ai', 'kTorque', 'life', 'rng', 'items', 'knockouts', 'place', 'bot', 'auto', 'lapAwards', 'money'], STATE_HEAD = 8;
+const STATE_PARTS = ['cars', 'mines', 'shots', 'ai', 'kTorque', 'life', 'rng', 'items', 'heapContacts', 'heapExcess', 'knockouts', 'place', 'bot', 'auto', 'lapAwards', 'money'], STATE_HEAD = 8;
 const stateBytes = (a) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 function raceStateSize(race) { let n = STATE_HEAD; for (const k of STATE_PARTS) if (race[k]) n += race[k].byteLength; return n; }
 // Writes the tick and every array raceStep changes.

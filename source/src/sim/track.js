@@ -771,6 +771,18 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
         break;
       }
     }
+    // Append desert drifts after all other draws so pickups, arrows and mines
+    // stay in place. Scripted trailer runs keep their fixed layout.
+    if (P.key === 'ochre' && !profile.trailer) {
+      for (let q = 0; q < 3; q++) for (let e = 0; e < 40; e++) {
+        const i = floor((q + R2()) * n / 3);
+        if (!okAt(i) || tr.isl[i] || tr.isl[md(i+1)] || tr.gap[i] & 4) continue;
+        if (it.some((kind, j) => j % ITEM_N === IT_K && kind === IT_BACK && md(it[j + IT_TILE] - i) <= 12)) continue;
+        const w = min(tr.w[i], tr.w[md(i+1)]) - 2;
+        put(IT_SLOW, i, (R2() * 2 - 1) * w);
+        break;
+      }
+    }
     // Retry an outline with no safe place for the featured item.
     const required = INTRO_ITEM[P.intro];
     if (P[P.intro] && required !== undefined && !it.some((kind, i) => i % ITEM_N === IT_K && kind === required)) return null;
@@ -831,7 +843,9 @@ function trackTri(q, A, B, Cc, ox, oy, oz, dx, dy, dz) {
 }
 // Cast a ray from o along unit d up to tmax near tile `hint` (all if < 0), hit in TR_HIT.
 function trackSheetZ(tr, i, x, y) {
-  const q = tr.quad, o = i * 12, c = clamp(((x - tr.px[i]) * tr.dx[i] + (y - tr.py[i]) * tr.dy[i]) / tr.dl[i], 0, 1); // tile's own far corners
+  const q = tr.quad, o = i * 12; // along: share of the distances to the near and far edges
+  const ax = q[o + 3] - q[o], ay = q[o + 4] - q[o + 1], bx = q[o + 6] - q[o + 9], by = q[o + 7] - q[o + 10];
+  const near = max(0, (ax * (y - q[o + 1]) - ay * (x - q[o])) / hypot(ax, ay)), far = max(0, (by * (x - q[o + 9]) - bx * (y - q[o + 10])) / hypot(bx, by)), c = near + far > 0 ? near / (near + far) : 0;
   const lx = mix(q[o], q[o + 9], c), ly = mix(q[o + 1], q[o + 10], c), lz = mix(q[o + 2], q[o + 11], c), rx = mix(q[o + 3], q[o + 6], c), ry = mix(q[o + 4], q[o + 7], c), rz = mix(q[o + 5], q[o + 8], c);
   const wx = rx - lx, wy = ry - ly, t = clamp(((x - lx) * wx + (y - ly) * wy) / (wx * wx + wy * wy || 1), 0, 1);
   return mix(lz, rz, t);

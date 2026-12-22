@@ -7,12 +7,12 @@ const TRAILER_REELS = [
     [7.6,5.95,1,0,'rush']
   ]},
   { planet:1, start:9, title:'FULL THROTTLE', shots:[
-    [10,4,1,3,'sweep'], [12,7,1,2,'rush'], [13.85,12.2,1,1,'rocket',1],
-    [15,16.3,1,0,'blast'], [16.6,34.05,1,3,'side']
+    [10,4,1,3,'sweep'], [12,7,1,2,'rush'], [13.85,11.5,1,1,'rocket',2],
+    [15,26.65,1,0,'blast'], [16.6,34.05,1,3,'side']
   ]},
   { planet:2, start:18, title:'WEAPONS HOT', shots:[
-    [19,.95,1,0,'chase'], [20.4,5.3,1,4,'rocket',3], [21.4,8,1,1,'front'],
-    [23,13.55,1,4,'blast'], [24.7,30.75,1,3,'wide'], [26,32.85,1,1,'rush']
+    [19,.95,1,0,'chase'], [20.4,11.15,1,0,'rocket',3], [21.4,13.4,1,1,'front'],
+    [23,15.6,1,4,'blast'], [24.7,30.75,1,3,'wide'], [26,32.85,1,1,'rush']
   ]},
   { planet:3, start:27, title:'NO BRAKES', shots:[
     [28,1.4,1,2,'front'], [29.6,3.45,1,1,'wide'], [31,4.85,1,2,'sweep'],
@@ -23,9 +23,9 @@ const TRAILER_REELS = [
     [40.2,6.35,.35,0,'jump'], [42.2,7.05,1,0,'front'], [43.5,9.3,1,5,'chase']
   ]},
   { planet:5, start:45, title:'FINAL LAP', shots:[
-    [46,1.03,1,4,'rocket'], [47,3.3,1,2,'mine'], [48.2,6.15,1,4,'wide'],
-    [49.6,16.9,1,3,'blast'], [51,19.65,1,1,'side'], [52.3,33.65,1,0,'sweep'],
-    [53.8,44.55,1,2,'rush'], [54.8,45.55,1,2,'finish']
+    [46,1,1,4,'rocket'], [47,3.3,1,1,'mine'], [48.2,6.15,1,4,'wide'],
+    [49.6,11.15,1,0,'blast'], [51,19.65,1,1,'side'], [52.3,33.65,1,0,'sweep'],
+    [53.8,42.35,1,3,'rush'], [54.8,43.35,1,3,'finish']
   ]}
 ];
 function trailerRace(p) {
@@ -48,16 +48,26 @@ function trailerRace(p) {
 async function trailerFilm(reel) {
   const {r,prev,step,desc}=trailerRace(reel.planet);
   const end=RACE_COUNT+Math.ceil((reel.shots.at(-1)[1]+3)*SIM_HZ);
-  const count=1+Math.ceil(end/REPLAY_EVERY), ticks=new Int32Array(count);
+  // Keep the exact impact tick for fast projectiles in close-up.
+  const closeUp=new Uint8Array(end);
+  for(const [j,[begin,offset,,,view]] of reel.shots.entries()){
+    if(view!=='rocket') continue;
+    const from=RACE_COUNT+Math.floor(offset*SIM_HZ);
+    const until=reel.shots[j+1]?.[0];
+    closeUp.fill(1,from,until==null ? end : from+Math.ceil((until-begin)*SIM_HZ));
+  }
+  const frames=[];
+  for(let t=0;t<end;t++) if(closeUp[t] || t%REPLAY_EVERY===0) frames.push(t);
+  frames.push(end);
+  const ticks=Int32Array.from(frames), count=ticks.length;
   const width=r.n*replayWidth(REPLAY_CAR), cars=new Float32Array(count*width);
   const items=new Uint8Array(count*r.items.length), brakes=new Uint8Array(count*r.n);
   const mines=[], shots=[], events=[];
   for(let i=0;i<count;i++){
-    while(r.tick<i*REPLAY_EVERY){
+    while(r.tick<ticks[i]){
       step();
       raceEvents(r,prev,-1,(e,slot,value)=>events.push([r.tick,e,slot,value,...boomAt(r,e,slot)]));
     }
-    ticks[i]=r.tick;
     for(let j=0,to=i*width;j<r.n;j++) to=replayPack(REPLAY_CAR,r.cars,j*CAR_N,cars,to);
     items.set(r.items,i*r.items.length);
     mines.push(replayLive(REPLAY_MINE,r.mines,MINE_N,M_T));
@@ -202,7 +212,7 @@ async function trailerOpen(){
       else farCue(r,e,i,v);
     }
     const o=slot*CAR_N,C=r.cars;
-    audioFrame(C[o+C_RPM]/r.desc[slot].maxRPM,1,hypot(C[o+C_VX],C[o+C_VY]),C[o+C_SLIP],C[o+C_FLAGS]&1,!C[o+C_DEAD],film.clip.types[slot]);
+    audioFrame(C[o+C_RPM]/r.desc[slot].maxRPM,1,hypot(C[o+C_VX],C[o+C_VY]),C[o+C_SLIP],C[o+C_FLAGS]&1,!C[o+C_DEAD],film.clip.types[slot],looseUnder(r,slot), PLANETS[r.track.planet].road===2);
   }
   function start(){
     if(!active||running||play.disabled)return;

@@ -645,6 +645,7 @@ function carWalls(race, ci, hint, driving, steer) {
 
 // place a car on tile i at fraction c, `side` m left of centre
 function carPlace(race, ci, i, c, side) {
+  clearHeapContacts(race, ci);
   const C = race.cars, o = ci * CAR_N, d = race.desc[ci], tr = race.track, j = (i + 1) % tr.n;
   const x = mix(tr.px[i], tr.px[j], c) - tr.dy[i] * side, y = mix(tr.py[i], tr.py[j], c) + tr.dx[i] * side;
   let z = trackZ(tr, i, c), nx = 0, ny = 0, nz = 1;

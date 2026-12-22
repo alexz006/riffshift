@@ -297,7 +297,7 @@ function gameFrame(dt) {
   if (!demo) {
     hudFrame(race, me, drawCars); hudNames(race, me, drawCars);
     const o = me * CAR_N, d = race.desc[me], sl = max(C[o + C_SLIP], C[o + C_SLIP + 1], C[o + C_SLIP + 2], C[o + C_SLIP + 3]);
-    audioFrame(C[o + C_RPM] / d.maxRPM, keysOut[0] & IN_ACCEL ? keysOut[2] / 255 : 0, hypot(C[o + C_VX], C[o + C_VY]), sl, C[o + C_FLAGS] & 1, !paused && C[o + C_FIN] < 0 && C[o + C_DEAD] === 0 && !body.classList.contains('f'), CAR_TYPES[d.type].id); // no engine under the result
+    audioFrame(C[o + C_RPM] / d.maxRPM, keysOut[0] & IN_ACCEL ? keysOut[2] / 255 : 0, hypot(C[o + C_VX], C[o + C_VY]), sl, C[o + C_FLAGS] & 1, !paused && C[o + C_FIN] < 0 && C[o + C_DEAD] === 0 && !body.classList.contains('f'), CAR_TYPES[d.type].id, looseUnder(race,me), PLANETS[race.track.planet].road===2); // no engine under the result
   } else audioFrame(0, 0, 0, 0, 0, false);
 }
 

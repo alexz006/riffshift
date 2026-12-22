@@ -52,6 +52,11 @@ function rewardLaps(race) {
 }
 const OIL_TURNS = 1, OIL_TIME = 1.2, SLOW_V = 20 / 3.6 /* heap exit speed (Proj::LushaContact) */, PICK_R = 0.8, FIX_PART = 0.4, AMMO_MORE = 2;
 
+// Only snow and desert drifts use the item byte as cumulative wear.
+const loosePlanet = tr => PLANETS[tr.planet]?.key === 'brine' || PLANETS[tr.planet]?.key === 'ochre';
+const itemGone = (tr, kind, value) => kind === IT_SLOW && loosePlanet(tr) ? value === 255 : value > 0;
+const heapScale = wear => wear === 255 ? 0 : 1 - .7 * wear / 255;
+
 function raceMake(o) {
   const tr = o.track, n = o.cars || 1;
   const race = {
@@ -63,8 +68,18 @@ function raceMake(o) {
     bot: new Uint8Array(n), auto: new Uint8Array(n) /* human cars the autopilot drives */, level: localLevel(o.level), kTorque: new Float32Array(n).fill(1),
     life: new Float32Array(n), // full armour
     ai: new Float32Array(n * AI_N), // bot driver state (pilot.js)
-    items: new Uint16Array(o.items === false ? 0 : tr.items.length / ITEM_N), // 0 lying, 1 taken
+    items: new Uint16Array(o.items === false ? 0 : tr.items.length / ITEM_N), // 0 lying, 1 taken; destructible heaps 0..255
   };
+  if (loosePlanet(tr) && race.items.length) {
+    let count = 0;
+    for (let k = 0; k < race.items.length; k++) if (tr.items[k * ITEM_N] === IT_SLOW) count++;
+    if (count) {
+      // Per driver and heap: wear at entry plus one (zero = outside),
+      // and the retained speed above SLOW_V for that pass.
+      race.heapContacts = new Uint8Array(n * count);
+      race.heapExcess = new Float32Array(n * count);
+    }
+  }
   // Derive rules from the preset, ignore overrides in match settings.
   race.botRules = DIFFICULTY[race.level];
   if (o.money === true) { race.lapAwards = new Uint8Array(race.n); race.money = new Int32Array(race.n); }
@@ -616,7 +631,7 @@ function raceStep(race, btn, steer, level) {
   itemsStep(race);
   minesStep(race);
   // Wreck cars with no armour, blast pushes nearby cars (own).
-  for (let i = 0; i < race.n; i++) { const o = i * CAR_N; if (C[o + C_LIFE] <= 0 && C[o + C_DEAD] === 0) { C[o + C_DEAD] = RACE_RESTORE;
+  for (let i = 0; i < race.n; i++) { const o = i * CAR_N; if (C[o + C_LIFE] <= 0 && C[o + C_DEAD] === 0) { C[o + C_DEAD] = RACE_RESTORE; clearHeapContacts(race, i);
       for (let j = 0; j < race.n; j++) { const p = j * CAR_N; if (j === i || C[p + C_DEAD] > 0) continue; let dx = C[p + C_PX] - C[o + C_PX], dy = C[p + C_PY] - C[o + C_PY]; const dz = C[p + C_PZ] - C[o + C_PZ], dd = hypot(dx, dy); if (dd > WRECK_R || abs(dz) > 3) continue;
         if (dd < 0.1) { dx = 1; dy = 0; } else { dx /= dd; dy /= dd; } const k = 1 - dd / WRECK_R, v = WRECK_PUSH * k;
         C[p + C_VX] += dx * v; C[p + C_VY] += dy * v; C[p + C_VZ] += v * 0.3; C[p + C_WZ] += (dx * C[p + C_VY] - dy * C[p + C_VX] > 0 ? 1 : -1) * 0.8 * k; C[p + C_HIT] = max(C[p + C_HIT], v); C[p + C_FLAGS] |= 4; } } }
@@ -761,11 +776,63 @@ function oilUnder(d, lx, ly, fx, fy, turn) {
     for (const b of OIL_BLOBS) if ((px - b[0]) ** 2 + (py - b[1]) ** 2 < (b[2] + 0.1) ** 2) return true; }
   return false;
 }
+function clearHeapContacts(race, i) {
+  if (!race.heapContacts) return;
+  const stride = race.heapContacts.length / race.n;
+  race.heapContacts.fill(0, i * stride, (i + 1) * stride);
+  race.heapExcess.fill(0, i * stride, (i + 1) * stride);
+}
+
+// All entrants see the same pre-impact heap. The exit margin only rearms
+// the contact. It never widens the braking zone or holds the car back.
+function hitHeap(race, k, number) {
+  const contact = race.heapContacts, excess = race.heapExcess, stride = contact.length / race.n;
+  const a = k * ITEM_N, T = race.track.items, C = race.cars;
+  const wear = race.items[k];
+  let damage = 0;
+  for (let i = 0; i < race.n; i++) {
+    const b = stride * i + number, o = i * CAR_N, d = race.desc[i];
+    const x = T[a + IT_X] - C[o + C_PX], y = T[a + IT_X + 1] - C[o + C_PY], z = T[a + IT_X + 2] - C[o + C_PZ];
+    if (C[o + C_DEAD] > 0 || abs(x) + abs(y) > 8) { contact[b] = excess[b] = 0; continue; }
+    cbBasis(C, o);
+    const lx = x*cb00 + y*cb10 + z*cb20, ly = x*cb01 + y*cb11 + z*cb21, lz = x*cb02 + y*cb12 + z*cb22;
+    // Hold the entry footprint until exit, even when the hit shrinks the pile.
+    // The extra 15 cm only debounce contact. They never limit speed.
+    const entry = contact[b] ? contact[b] - 1 : wear, radius = .8 * heapScale(entry);
+    if (abs(lx) > d.hx + radius + .15 || abs(ly) > d.hy + radius + .15 || lz < -1.35 || lz > d.z0 + .65) {
+      contact[b] = excess[b] = 0;
+      continue;
+    }
+    if (abs(lx) > d.hx + radius || abs(ly) > d.hy + radius || lz <= -1.2 || lz >= d.z0 + .5) continue;
+    const vx = C[o + C_VX], vy = C[o + C_VY], vz = C[o + C_VZ], speed = hypot(vx, vy, vz);
+    if (!contact[b]) {
+      contact[b] = entry + 1;
+      excess[b] = max(0, speed - SLOW_V) * entry / 255;
+      const forward = vx*cb00 + vy*cb10 + vz*cb20, lateral = vx*cb01 + vy*cb11 + vz*cb21;
+      const closing = (forward*lx + lateral*ly) / max(.01, hypot(lx,ly));
+      if (closing > .1) damage += max(1, round(64 * 3.6 * closing / 100));
+    }
+    const limit = SLOW_V + excess[b];
+    if (speed > limit) {
+      const f = limit / speed;
+      C[o + C_VX] *= f; C[o + C_VY] *= f; C[o + C_VZ] *= f;
+    }
+  }
+  race.items[k] = min(255, wear + damage);
+  if (race.items[k] === 255) for (let b = number; b < contact.length; b += stride) contact[b] = excess[b] = 0;
+}
+
 function itemsStep(race) {
+  let heap = 0;
   const C = race.cars, T = race.track.items, S = race.items;
   for (let k = 0; k < S.length; k++) {
-    if (S[k] > 0) continue; // taken (Player::TakeBonus)
     const a = k * ITEM_N, kind = T[a];
+    if (kind === IT_SLOW && race.heapContacts) {
+      if (!itemGone(race.track, kind, S[k])) hitHeap(race, k, heap);
+      heap++;
+      continue;
+    }
+    if (S[k] > 0) continue;
     if (kind === IT_MINE) continue; // handled as a mine
     for (let i = 0; i < race.n; i++) {
       const o = i * CAR_N, d = race.desc[i]; if (C[o + C_DEAD] > 0) continue;
@@ -908,6 +975,10 @@ function raceHash(race) {
   const m = new Uint8Array(race.mines.buffer, race.mines.byteOffset, race.mines.byteLength);
   for (let i = 0; i < m.length; i++) h = Math.imul(h ^ m[i], 0x01000193);
   { const g = new Uint8Array(race.shots.buffer, race.shots.byteOffset, race.shots.byteLength); let any = 0; for (let i = S_T; i < race.shots.length; i += SHOT_N) if (race.shots[i]) any = 1; if (any) for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g[i], 0x01000193); }
+  if (race.heapContacts) {
+    for (const byte of race.heapContacts) h = Math.imul(h ^ byte, 0x01000193);
+    for (const byte of new Uint8Array(race.heapExcess.buffer)) h = Math.imul(h ^ byte, 0x01000193);
+  }
   for (let i = 0; i < race.items.length; i++) h = Math.imul(h ^ race.items[i], 0x01000193);
   return (h ^ race.rng[0]) >>> 0;
 }

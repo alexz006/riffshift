@@ -18,10 +18,16 @@ function pilotKeys(race, ci, out, lanes) {
     const sd = trackDist(tr, t, x, y), wl = min(tr.w[i], tr.w[j]) - 1.8;
     for (let pass = 0; pass < 2; pass++) for (let k = 0; k < race.items.length; k++) {
       const a = k * ITEM_N, kind = T[a]; let d = T[a + IT_SD] - sd; if (d < 0) d += tr.len;
-      if (d < 3 || d > look + 16 || race.items[k] > 0) continue;
+      if (d < 3 || d > look + 16 || itemGone(tr, kind, race.items[k])) continue;
       if (!pass) { if (kind === IT_FIX ? C[o + C_LIFE] < race.life[ci] * 0.8 : kind === IT_AMMO ? C[o + C_AMMO] < race.desc[ci].mines : kind === IT_PAD || kind === IT_MONEY || (kind === IT_SHELL && C[o + C_GUN] < race.desc[ci].gun.n) || (kind === IT_BOOST && C[o + C_NITRO] < race.desc[ci].nitro)) off = T[a + IT_SIDE]; }
       else if (!lanes && kind === IT_BACK) { if (abs(T[a + IT_SIDE] - off) < 3.6) off = clamp(T[a + IT_SIDE] + ((T[a + IT_SIDE] > off ? T[a + IT_SIDE] - 4.6 >= -wl : T[a + IT_SIDE] + 4.6 > wl) ? -4.6 : 4.6), -wl, wl); } // non-lane autopilot
-      else if ((kind <= IT_MINE || kind === IT_SLOW) && abs(T[a + IT_SIDE] - off) < 2.4) { const ps = T[a + IT_SIDE]; let dir = ps > off ? -1 : 1; if (abs(ps + dir * 3.4) > wl) dir = -dir; off = clamp(ps + dir * 3.4, -wl, wl); } // go round on the side with room
+      else if (kind <= IT_MINE || kind === IT_SLOW) {
+        const ps = T[a + IT_SIDE], space = 2.4 - .8 * (1 - heapScale(race.items[k]));
+        if (abs(ps - off) >= space) continue;
+        let dir = ps > off ? -1 : 1;
+        if (abs(ps + dir * (space + 1)) > wl) dir = -dir;
+        off = clamp(ps + dir * (space + 1), -wl, wl);
+      } // go round on the side with room
     }
   }
   if (lanes) off = botLane(race, ci, off, il > 0, i, j, sideNow, v);

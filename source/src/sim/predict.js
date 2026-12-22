@@ -24,6 +24,8 @@ function predStep(p, b, s, l = 255) {
 function predSnap(p, drivers, state, prev) {
   const r = p.race, cue = r.onCue;
   if (!raceLoadQ(r, state)) return false;
+  // Particle bursts consume confirmed wear only, before input replay.
+  if (r.heapContacts) (p.confirmedItems ??= new Uint8Array(r.items.length)).set(r.items);
   for (let i = 0; i < r.n; i++) { const s = drivers[i * DRIVER_BYTES + 6] << 24 >> 24; p.held[i] = abs(s - p.os[i]) <= 16 ? min(PRED_STEADY, p.held[i] + 1) : 0; p.ob[i] = drivers[i * DRIVER_BYTES + 5]; p.ol[i] = drivers[i * DRIVER_BYTES + 7]; p.os[i] = s; }
   p.ack = min(new DataView(drivers.buffer, drivers.byteOffset).getUint32(p.me * DRIVER_BYTES, true), p.seq); p.depth = drivers[p.me * DRIVER_BYTES + 4];
   r.onCue = null; p.age = 0; if (prev) prev.set(r.cars);

@@ -365,7 +365,7 @@ function replayPlayer(clip, directed = false) {
       else if (i === 0 && e === EV_SHOT) combatShot(race.desc[i],v);
       else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0) raceCue(e); else farCue(race, e, i, v);
     }
-    audioFrame(C[C_RPM] / race.desc[0].maxRPM, race.brakes[0] || C[C_FIN] >= 0 ? 0 : 1, hypot(C[C_VX], C[C_VY]), max(C[C_SLIP], C[C_SLIP + 1], C[C_SLIP + 2], C[C_SLIP + 3]), C[C_FLAGS] & 1, C[C_DEAD] === 0, clip.types[0]);
+    audioFrame(C[C_RPM] / race.desc[0].maxRPM, race.brakes[0] || C[C_FIN] >= 0 ? 0 : 1, hypot(C[C_VX], C[C_VY]), max(C[C_SLIP], C[C_SLIP + 1], C[C_SLIP + 2], C[C_SLIP + 3]), C[C_FLAGS] & 1, C[C_DEAD] === 0, clip.types[0], looseUnder(race,0), PLANETS[race.track.planet].road===2);
   }
   return {
     race, eye, clip, time: () => (at - clip.start) / SIM_HZ, view: () => shots[shot]?.view,

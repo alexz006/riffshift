@@ -1,5 +1,5 @@
 // Synthesized sound: engine, tyres, knocks, start tones (built on first input)
-let AC = null, aMaster, aEngB, aFxB, aEng = null, aSkid, aNoise; // aEngB, aFxB: engine and effects volumes
+let AC = null, aMaster, aEngB, aFxB, aEng = null, aSkid, aSnow, aNoise; // aEngB, aFxB: engine and effects volumes
 // Exhaust loop: pulse pattern for rhythm, resonances for tone.
 // Pitch multipliers from idle to redline. The last two drives also follow road speed.
 const engineDefaults = {
@@ -149,12 +149,45 @@ function audioStart() {
   aSkid = { gain: out.gain, body: tyreBand(335, 1.05, .176), rub: tyreBand(760, 2.3, .092) };
   sn.start();
 }
+// SN1: soft powder with small, overlapping bursts of compressed snow.
+function snowVoice() {
+  const air=.86,body=.22,grain=.06,density=58,span=.077,crisp=.32;
+  const hz=24000,buf=AC.createBuffer(1,hz*4,hz),data=buf.getChannelData(0);
+  let seed=5849;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  let mid=0,bass=0,top=0,sub=0,swirl=0;
+  for(let i=0;i<data.length;i++){
+    const n=2*rand()-1;
+    top+=.73*(n-top);mid+=.26*(top-mid);bass+=.085*(mid-bass);sub+=.026*(bass-sub);
+    swirl+=.002*(n-swirl);
+    data[i]=air*((mid-bass)+crisp*.35*(top-mid))*(.76+swirl*4)+body*.46*(bass-sub);
+  }
+  for(let at=0;at<data.length;at+=Math.round((.23+1.54*rand())*hz/density)){
+    const len=Math.round(hz*span*(.42+rand())),level=.35+.95*rand();
+    const tone=(.042+.13*crisp)*(.65+.7*rand());
+    let a=0,b=0,c=0,d=0;
+    for(let k=0;k<len&&at+k<data.length;k++){
+      const u=k/len,n=2*rand()-1;
+      a+=.68*(n-a);b+=.28*(a-b);c+=tone*(b-c);d+=.025*(c-d);
+      const pressure=Math.min(1,u*7)*(1-u)**1.5;
+      const crack=Math.min(1,k/6)*(1-u)**5;
+      data[at+k]+=level*(body*3.6*(c-d)*pressure+grain*1.9*(a-b)*crack);
+    }
+  }
+  const scale=.062/Math.sqrt(data.reduce((s,x)=>s+x*x,0)/data.length);
+  for(let i=0;i<data.length;i++)data[i]=Math.tanh(data[i]*scale);
+  const src=AC.createBufferSource(), out=AC.createGain();
+  src.buffer=buf; src.loop=true; out.gain.value=0;
+  src.connect(out).connect(aFxB); src.start();
+  return {gain:out.gain,rate:src.playbackRate};
+}
 // Schedule the stop on the audio clock.
 function audioCarStop() {
   if (!aEng?.active) return;
   aEng.active = false;
   const t = AC.currentTime;
-  for (const gain of [aEng.g.gain, aSkid.gain]) {
+  for (const gain of [aEng.g.gain, aSkid.gain, aSnow?.gain]) {
+    if (!gain) continue;
     const level = gain.value;
     gain.cancelScheduledValues(t);
     gain.setValueAtTime(level, t);
@@ -162,11 +195,12 @@ function audioCarStop() {
   }
 }
 // per frame: rpm 0..1, throttle 0..1, speed m/s, slip, grounded
-function audioFrame(rev, thr, speed, slip, ground, on, id) {
+function audioFrame(rev, thr, speed, slip, ground, on, id, cover=0, isSnow=false) {
   if (!AC) return;
   if (!on) return audioCarStop();
   if (!aEng.active) {
     for (const gain of [aEng.g.gain, aSkid.gain]) gain.cancelScheduledValues(AC.currentTime);
+    aSnow?.gain.cancelScheduledValues(AC.currentTime);
     aEng.active = true;
   }
   const p = engineSelect(id), t = AC.currentTime, road = clamp(speed/48,0,1);
@@ -180,11 +214,17 @@ function audioFrame(rev, thr, speed, slip, ground, on, id) {
   target(aEng.tread.frequency, 4+road*46, .055);
   target(aEng.depth.gain, id === 'guseniza' && ground ? .72*min(1,road*2.4) : 0, .06);
   target(aEng.g.gain, (.2 + thr*.19 + load*.105) * (p.gain ?? 1), .07);
+  const crunch = ground && isSnow ? cover * sstep(2,14,speed) : 0;
+  if (crunch && !aSnow) aSnow=snowVoice();
+  if (aSnow) {
+    target(aSnow.rate,.72+.45*road,.075);
+    target(aSnow.gain,.62*crunch,crunch ? .025 : .035);
+  }
   const sk = ground && id !== 'devildriver' ? clamp((slip - 0.25) * 1.6, 0, 1) * clamp(speed / 12, 0, 1) : 0;
   const flex = .62 * Math.sin(37 * t) + .38 * Math.sin(61 * t + .6);
   target(aSkid.body, 335 * (.88 + .12 * sk), .07);
   target(aSkid.rub, 760 * (.89 + .11 * sk + .035 * flex), .028);
-  target(aSkid.gain, sk * (1 + .13 * flex), .055);
+  target(aSkid.gain, sk * (1 - .85 * cover) * (1 + .13 * flex), .055);
 }
 // knock at speed m/s
 // M3 and L6 share the combat compressor and Effects volume.

@@ -298,4 +298,13 @@ for (let planet=0; planet<S.PLANETS.length; planet++) {
     }
   }
 }
+{ // road height is the same from both tiles at a shared edge
+  const tr = S.trackMake(1831773036, 4, 1, { len: -5, wid: 7 }), q = tr.quad; let worst = 0;
+  for (let i = 0; i < tr.n; i++) for (const side of [-12.7, 0, 12.7]) {
+    const j = (i + 1) % tr.n, o = j * 12; if ((tr.gap[i] | tr.gap[j]) & 4) continue;
+    const ex = q[o] - q[o + 3], ey = q[o + 1] - q[o + 4], el = Math.hypot(ex, ey), x = (q[o] + q[o + 3]) / 2 + ex / el * side, y = (q[o + 1] + q[o + 4]) / 2 + ey / el * side;
+    worst = Math.max(worst, Math.abs(S.trackSheetZ(tr, j, x, y) - S.trackSheetZ(tr, i, x, y)));
+  }
+  check('no height step at tile seams', worst < .001, worst.toFixed(4));
+}
 process.exit(bad ? 1 : 0);
