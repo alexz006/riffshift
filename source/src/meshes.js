@@ -3020,16 +3020,22 @@ function wallMesh(tr, depth, style = 0) {
       for (let p = 0; p < P; p++) v.push(q[o] + ox * pxf(p, k, side), q[o + 1] + oy * pxf(p, k, side), q[o + 2] + pz(p, k, side), ox * pn[p][0], oy * pn[p][0], pn[p][1], pz(p, k, side) / (p < 5 ? faceScale : 1), s, -tr.kap[k] * sg, style === 4 ? (p < 3 ? 0 : p < 11 ? 2 : 1) : p > 4 ? 1 : 0, 0);
     }
     for (let i = 0; i < n; i++) {
-      if (tr.gap[i] >> side & 1) continue;
+      const lower = lowerRail(tr, i);
+      if ((tr.gap[i] >> side & 1) && !lower) continue;
       const c0 = tr.cut[(i * 2 + side) * 2], c1 = tr.cut[(i * 2 + side) * 2 + 1]; let r0 = base + i * P, r1 = r0 + P;
       const cutRing = t => {
         const c = v.length / NF, a = (base + i * P) * NF;
         for (let e = a; e < a + P * NF; e++) v.push(mix(v[e], v[e + P * NF], t));
         return c;
       };
-      if (c0 > 0) r0 = cutRing(c0);
+      if (lower) {
+        r0 = cutRing(0);
+        const dz = tr.uz[i] - v[r0 * NF + 2];
+        for (let p = 0; p < P; p++) v[(r0 + p) * NF + 2] += dz;
+      } else if (c0 > 0) r0 = cutRing(c0);
       if (c1 < 1) r1 = cutRing(c1);
-      if (c0 > 0 || (tr.gap[(i + n - 1) % n] >> side & 1)) ends.push({ r: r0, next: r1, i, sg, d: 1 });
+      const prev = (i + n - 1) % n;
+      if (lower || c0 > 0 || ((tr.gap[prev] >> side & 1) && !lowerRail(tr, prev))) ends.push({ r: r0, next: r1, i, sg, d: 1 });
       if (c1 < 1 || (tr.gap[(i + 1) % n] >> side & 1)) ends.push({ r: r1, next: r0, i, sg, d: -1 });
       for (let p = 0; p + 1 < P; p++) { const a = r0 + p, b = r1 + p; if (side) ix.push(a, b + 1, a + 1, a, b, b + 1); else ix.push(a, a + 1, b + 1, a, b + 1, b); }
     }
@@ -3218,7 +3224,8 @@ function wallMesh(tr, depth, style = 0) {
           const hT = w.hT, h = hT + w.Hh, B = w.B;
           const mask = smooth(0.5, 0.7, vn(w.u / 6.5, 3.5, 95 + side));
           const Li = (hT - 0.5 * scale) * (0.35 + 0.65 * vn(w.u / 1.3, 2.5, 91 + side));
-          const z1 = hT - 0.15 * scale - Li * 0.45, z2 = hT - 0.25 * scale - Li;
+          // Leave the moving guide visible below the overhanging snow.
+          const z2 = max(.31, hT - .25 * scale - Li), z1 = max(z2 + .03, hT - .15 * scale - Li * .45);
           const inner = (z, offset) => mix(.36, .1 + .2 * (z - prof[1][1]) / (hT - prof[1][1]) + offset, mask);
           const L = tongue(side, w.u);
           const outer = FX_RIME > 1 ? [
@@ -3297,16 +3304,19 @@ function wallMesh(tr, depth, style = 0) {
       const mx = w.x + w.ox * .675, my = w.y + w.oy * .675, mz = w.z + wallTop - .08 + height * .4;
       const quad = (A, B, Cc, D, lt = 0, kd = 5) => { let nx = (B[1] - A[1]) * (D[2] - A[2]) - (B[2] - A[2]) * (D[1] - A[1]), ny = (B[2] - A[2]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[2] - A[2]), nz = (B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]);
         const sg = (nx * ((A[0] + Cc[0]) / 2 - mx) + ny * ((A[1] + Cc[1]) / 2 - my) + nz * ((A[2] + Cc[2]) / 2 - mz) < 0 ? -1 : 1) / (hypot(nx, ny, nz) || 1), c0 = v.length / NF;
-        for (const p of sg < 0 ? [A, D, Cc, B] : [A, B, Cc, D]) v.push(p[0], p[1], p[2], nx * sg, ny * sg, nz * sg, p[2] - w.z, w.s, 0, kd, lt); ix.push(c0, c0 + 1, c0 + 2, c0, c0 + 2, c0 + 3); };
+        // Map the lamp onto the stone itself. Its corners stay attached to the face.
+        for (const p of sg < 0 ? [A, D, Cc, B] : [A, B, Cc, D]) v.push(p[0], p[1], p[2], nx * sg, ny * sg, nz * sg,
+          lt ? +(p === Cc || p === D) : p[2] - w.z, w.s, lt ? +(p === B || p === Cc) : 0, kd, lt);
+        ix.push(c0, c0 + 1, c0 + 2, c0, c0 + 2, c0 + 3); };
       for (let a = 0; a < 2; a++) for (let e = 0; e < 6; e++) {
         const next = (e + 1) % 6;
-        quad(Rg[a][e], Rg[a][next], Rg[a + 1][next], Rg[a + 1][e]);
+        quad(Rg[a][e], Rg[a][next], Rg[a + 1][next], Rg[a + 1][e], lit && !a && !e ? 3 : 0);
       }
       const top = Rg[2];
       quad(top[0], top[1], top[2], top[5]);
       quad(top[5], top[2], top[3], top[4]);
       if (lit) { const A = Rg[0][0], B = Rg[0][1], Cc = Rg[1][1], D = Rg[1][0], Q = (u, t) => [mix(mix(A[0], B[0], u), mix(D[0], Cc[0], u), t) - w.ox * 0.03, mix(mix(A[1], B[1], u), mix(D[1], Cc[1], u), t) - w.oy * 0.03, mix(mix(A[2], B[2], u), mix(D[2], Cc[2], u), t)];
-        quad(Q(0.28, 0.5), Q(0.72, 0.5), Q(0.7, 0.74), Q(0.3, 0.74), 2, 0); } };
+        quad(Q(0.28, 0.5), Q(0.72, 0.5), Q(0.7, 0.74), Q(0.3, 0.74), 2); } };
     if (style === 5 && FX_TEETH) {
       const tile = tr.len / n, per = max(1, round(tile / (FX_TEETH > 1 ? 2.5 : 4.5)));
       for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue; const j = (i + 1) % n, sg = side ? -1 : 1, o = i * 12 + (side ? 3 : 0), o2 = j * 12 + (side ? 3 : 0);
@@ -3488,9 +3498,10 @@ function smokeMesh(tr, wall, mistZ = null) {
 // ---- ground height grid
 // depth of the land under the road, more on a coarse grid
 function groundSink(tr) { trackGround(tr, 0, 0); /* sets the land extent */ return 0.4 + tr.gspan / TERR_N * 0.25; }
-// Clusters of split sandstone, rooted at grid vertices. Keep the whole
+// Clusters of sandstone or ice crystals, rooted at grid vertices. Keep the whole
 // footprint outside the road, including elevated decks and jump corridors.
-function mojaveStone(tr, v, clear, N, cell) {
+function basinStone(tr, v, clear, N, cell) {
+  const ice = PLANETS[tr.planet].key === 'brine';
   const verts = [], ids = [], step = Math.ceil(19 / cell);
   for (let j = step; j < N; j += step) for (let i = step; i < N; i += step) {
     const a = j * (N + 1) + i, d = clear[a];
@@ -3498,7 +3509,7 @@ function mojaveStone(tr, v, clear, N, cell) {
     const x = v[a * 6], y = v[a * 6 + 1], z = v[a * 6 + 2];
     let seed = (tr.seed ^ (a * 7919)) >>> 0;
     const roll = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    if (roll() > .33 || z < -12) continue;
+    if (roll() > (ice ? .25 : .33) || z < -12) continue;
     const r = min((d - 5) * .29, 1 + 8 * roll() ** 2), h = r * (.6 + 2.4 * roll());
     const detail = 2 - gfxActive.terrain;
     for (let b = 0; b < 3 + detail * 2; b++) {
@@ -3506,22 +3517,24 @@ function mojaveStone(tr, v, clear, N, cell) {
       const size = rubble ? .09 + .2 * roll() : b ? .25 + .45 * roll() : 1, angle = roll() * PI * 2;
       const offset = rubble ? 1.4 * r : b ? r : 0;
       const cx = x + cos(angle) * offset, cy = y + sin(angle) * offset;
-      const sides = rubble ? 7 : 8 + detail * 4, base = verts.length / 6, height = h * size * (rubble ? .55 : 1);
+      const sides = ice ? (b % 2 ? 4 : 6) : rubble ? 7 : 8 + detail * 4, base = verts.length / 6, height = h * size * (rubble ? .55 : 1);
       const lean = detail ? (roll() - .5) * .32 : .13;
       // Alternating ledges and undercuts follow the same bedding around a spire.
       const layers = [[1.45,-r-3,.18],[1,.26,.4],[.74,.87,.13],[.58,1,.64],[0,1,1]];
-      if (detail && !rubble) {
+      if (ice) {
+        layers.splice(0, layers.length, [1,-r-3,0],[.94,.92,0],[.86,1,.65],[0,1,1]);
+      } else if (detail && !rubble) {
         layers.splice(2, 0, [.88,.33,.58],[.82,.38,.16],[.79,.65,.1],[.85,.68,.04],[.78,.72,.48]);
         if (detail === 2) layers.splice(4, 0, [.84,.46,.08],[.75,.49,.63],[.72,.54,.11],[.82,.56,.05]);
       }
       for (let k = 0; k < sides; k++) {
         const t = angle + k * PI * 2 / sides, u = cos(t), w = sin(t);
         const flute = detail ? .12 * sin(3*t) + .09 * cos(5*t + angle) : 0;
-        const radius = r * size * (.75 + roll() * .4 + flute);
-        const top = height * (.9 + roll() * .1 + (detail ? .085 * u : 0));
+        const radius = r * size * (ice ? .68 : .75 + roll() * .4 + flute);
+        const top = height * (ice ? 1 + .14 * u : .9 + roll() * .1 + (detail ? .085 * u : 0));
         for (let l = 0; l < layers.length; l++) {
           const [width, level, up] = layers[l], dz = !l ? level : width ? top * level : height;
-          const scale = width * radius * (detail ? .96 + .08 * roll() : 1);
+          const scale = width * radius * (detail && !ice ? .96 + .08 * roll() : 1);
           verts.push(cx + u * scale + lean * max(0,dz), cy + w * scale, z + dz, u * (1-up), w * (1-up), up);
           const p = base + k * layers.length + l, q = base + (k+1)%sides * layers.length + l;
           if (l) ids.push(p-1,q-1,p, p,q-1,q);
@@ -3559,11 +3572,11 @@ function groundMesh(tr, basin = false) {
     }
   }
   if (basin) {
-    const { verts, ids } = mojaveStone(tr, v, clear, N, cell);
+    const { verts, ids } = basinStone(tr, v, clear, N, cell);
     const all = new Float32Array(v.length + verts.length), ind = new Uint32Array(count + ids.length);
     all.set(v); all.set(verts, v.length); ind.set(ix.subarray(0, count));
     for (let k = 0; k < ids.length; k++) ind[count + k] = ids[k] + v.length / 6;
-    return { vb: vbuf(all), ib: vbuf(ind, BU.INDEX), n: ind.length };
+    return { vb: vbuf(all), ib: vbuf(ind, BU.INDEX), n: ind.length, basin: true };
   }
   return { vb: vbuf(v), ib: vbuf(ix, BU.INDEX), n: ix.length };
 }

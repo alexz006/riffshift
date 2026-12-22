@@ -288,6 +288,41 @@ fn sandstone(w: vec3f, footprint: f32) -> vec4f {
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp); let dist = distance(F.eye.xyz, i.wp);
   let p = i.wp.xy;
+  if (F.sty.x == 2.) {
+    let face = normalize(cross(dpdy(i.wp), dpdx(i.wp)));
+    let crystal = i.stone != 0u;
+    if (crystal) { n = face * sign(dot(face,n)); }
+    let footprint = max(length(dpdx(i.wp)),length(dpdy(i.wp)));
+    let grain = 1. - smoothstep(.025,.25,footprint);
+    let frost = n3(i.wp * vec3f(.28,.28,.13));
+    let wind = vec2f(p.x + p.y*.4,p.y - p.x*.4);
+    let drift = fbm(wind * vec2f(.033,.098) + frost*.18);
+    let striae = fbm(wind * vec2f(.18,1.3) + drift*3.);
+    let snow = smoothstep(.55,.93,n.z) * smoothstep(.31,.43,drift + .23*(striae-.5));
+    let fleck = (vnoise(p*9.) + vnoise(p*31.) - 1.) * grain;
+    let plane = select(p,vec2f(p.x+p.y,i.wp.z),crystal);
+    let seam = abs(vnoise(plane*.22 + frost*.15) - .5);
+    let width = .004 + .14*footprint;
+    let vein = (1.-smoothstep(0.,width,seam)) * (.004/width);
+    var ice = mix(vec3f(.075,.17,.22),vec3f(.27,.42,.46),frost) + vec3f(.38,.47,.49)*vein;
+    if (crystal) {
+      let slab = vec2f(dot(p,vec2f(.83,.56)),i.wp.z);
+      let rime = fbm(slab*vec2f(.63,.39) + frost);
+      let streak = fbm(slab*vec2f(3.2,.27) + .42*rime);
+      let fissure = 1.-smoothstep(.005,.045,abs(rime+.15*streak-.51));
+      let milk = smoothstep(.34,.74,rime*.74+streak*.26+.17*n.z);
+      ice = mix(ice*vec3f(.72,1.,.92),vec3f(.65,.73,.75),milk);
+      ice *= 1. + (.34*streak-.17-.29*fissure) * (1.-smoothstep(.15,.8,footprint));
+    }
+    let alb = mix(ice,vec3f(.6,.66,.72) * (.81 + .18*drift + .18*striae + .12*fleck),snow);
+    let sh = groundShadow(i.wp,n);
+    var c = lit(alb,n,v,mix(.26,.94,snow),0.,sh,1.);
+    c += ice * (.26 + .42*pow(max(0.,1.-abs(dot(n,v))),3.)) * (1.-snow);
+    if (crystal) { c += ice * (.36 + .42*frost) * (1.-snow); }
+    c *= .38 + .62*smoothstep(-18.,-3.,i.wp.z);
+    let air = .52 * smoothstep(90.,460.,dist);
+    return vec4f(mix(haze(c,i.wp),F.pfog.rgb,air),1.);
+  }
   /* sand flat, rock steep */
   let big = fbm(p * .012); let fine = fbm(p * .35);
   let near = 1. - smoothstep(40., 160., dist / F.detail.x);
@@ -963,6 +998,10 @@ fn islandTop(i: VO, footprint: f32) -> vec4f {
 /* style 2 wall: ice blocks with breaks, snow, frozen runs, light seam */
 fn wallBrine(i: VO) -> vec4f {
   let footprint = max(length(dpdx(i.wp.xy)), length(dpdy(i.wp.xy)));
+  let distant = smoothstep(28.,55.,distance(F.eye.xyz,i.wp));
+  let lamps = wallLamps(i.uvk.y,i.uvk.x-.39,1.6,vec2f(.78,.23));
+  let band = 1.-smoothstep(.105,.125,abs(i.uvk.x-.39));
+  let pixel = fwidth(i.uvk.yx);
   if (abs(i.wm.x - 9.) < .25) { return islandTop(i,footprint); }
   if (i.wm.y > .5) { return vec4f(haze(vec3f(.25, .8, 1.) * 5., i.wp), 1.); }
   let gn = normalize(i.n); var n = gn; let v = normalize(F.eye.xyz - i.wp);
@@ -986,11 +1025,10 @@ fn wallBrine(i: VO) -> vec4f {
   /* snow on tops and at the foot */
   let cap = smoothstep(.35, .8, gn.z); alb = mix(alb, vec3f(.62, .66, .7) * (.9 + .2 * g), cap * .9);
   alb = mix(alb, vec3f(.6, .64, .68), (1. - smoothstep(0., .3, h)) * .7 * up * (1. - step(.5, i.wm.x)));
-  let seam = (1. - smoothstep(.02, .05, abs(h - .42))) * up * (1. - step(.5, i.wm.x));
+  // Keep the straight cyan line and light fixed violet inserts on bends.
   let bend = smoothstep(.006, .012, i.uvk.z);
-  var glow = seam * mix(1.4, 2.6 * step(.5, fract(s / 2. + h * .8)), bend);
-  /* glow in some breaks */
-  glow += (1. - step(2.5, i.wm.x)) * b1 * smoothstep(.6, .74, n3(i.wp * vec3f(.07, .07, .035) + 9.)) * mix(.15, .08, smoothstep(0., -60., h));
+  let rail = up * (1. - step(.5, i.wm.x));
+  let glow = (1. - step(2.5, i.wm.x)) * b1 * smoothstep(.6, .74, n3(i.wp * vec3f(.07, .07, .035) + 9.)) * mix(.15, .08, smoothstep(0., -60., h));
   /* rime on outer faces (wm.x 1) */
   let rm = step(.5, i.wm.x) * step(i.wm.x, 1.5);
   let lq = i.wp * vec3f(2.4, 2.4, 1.1); let l1 = n3(lq); let l2 = n3(lq * 2.7 + 5.); let lump = l1 * .65 + l2 * .35;
@@ -1029,6 +1067,33 @@ fn wallBrine(i: VO) -> vec4f {
   var c = lit(iceTone(alb), n, v, rough, 0., sh, mix(.65, 1., smoothstep(-1.2, .6, h + rg * .6)) * mix(1., .4, und)) + und * F.sunCol.rgb * vec3f(.45, .66, .66) * .2 * (1.2 - uf) * (1. - ur * .5) + mix(vec3f(.1, .7, 1.), vec3f(.32, .03, 1.) * 1.5, bend) * glow;
   /* light through the ice */
   c += alb * vec3f(.52, .66, .63) * F.sunCol.rgb * mix(mix(.06, .1, cx), .1, rg) * (1. - und) * (1. - cap);
+  let guide = mix(c,vec3f(.024,1.06,1.94),.83*mix(band,lamps.z,distant));
+  var marker = c;
+  if (rail*bend > 0.) {
+    // Recessed, chamfered ice socket. Only the emitter varies with time.
+    let p = vec2f((fract(s/1.6)-.5)*1.6,h-.39);
+    let q = abs(p);
+    let d = max(max(q.x-.39,q.y-.115),(q.x+q.y-.427)*.7071);
+    let aa = clamp(.5*max(pixel.y,min(pixel.x,.06)),.004,.04);
+    let socket = 1.-smoothstep(.049-aa,.049+aa,d);
+    let glass = 1.-smoothstep(-aa,aa,d);
+    let bevel = mix(vec3f(.048,.105,.19),vec3f(.49,.81,1.),smoothstep(-.08,.08,-p.y+.025*p.x));
+    let rim = mix(bevel,vec3f(.035,.044,.14),1.-smoothstep(.016-aa,.016+aa,d));
+    let lens = vec3f(.095,.038,.31) + vec3f(.18,.16,.34)*smoothstep(.04,.115,p.y);
+    let core = 1.-smoothstep(-.072-aa,-.045+aa,d);
+    let power = lamps.y;
+    let emission = vec3f(.63,.024,3.4)*(.12+power) + vec3f(1.65,.91,2.1)*core*(.09+power);
+    let spill = vec3f(.19,.035,.68)*power*(1.-smoothstep(.04,.24,d));
+    let detail = mix(mix(c+spill,rim,socket),lens+emission,glass);
+    // Keep distinct lenses down to a few pixels. Average only unresolved gaps.
+    let px = max(pixel,vec2f(.001));
+    let halfSize = max(vec2f(.39,.115),min(vec2f(.46,.19),px*vec2f(1.,1.35)));
+    let coverage = clamp((halfSize-q)/px+.5,vec2f(0.),min(vec2f(1.),2.*halfSize/px));
+    let width = mix(coverage.x,2.*halfSize.x/1.6,smoothstep(.35,.95,px.x));
+    let filtered = mix(c,vec3f(.12,.023,.55)+vec3f(.82,.09,4.6)*power,width*coverage.y);
+    marker = mix(detail,filtered,smoothstep(35.,62.,dist));
+  }
+  c = mix(c,mix(guide,marker,bend),rail);
   return vec4f(haze(c, i.wp), 1.);
 }
 /* style 3 wall: bronze plates and pipes, patina, lenses */
@@ -1077,17 +1142,39 @@ fn wallVerdi(i: VO) -> vec4f {
   return vec4f(haze(c, i.wp), 1.);
 }
 /* style 4 wall: pumice with pores, ash on top, glass necks, lit pores on bends */
+fn lampCoverage(delta: vec2f, size: vec2f, pixel: vec2f) -> vec2f {
+  // Keep a soft vertical profile when a thin lamp falls between pixel rows.
+  let radius = sqrt(.25*size*size + pixel*pixel*vec2f(.36,.88));
+  return (1.-smoothstep(.42*radius,1.58*radius,delta)) * (.5*size/radius);
+}
+fn lampPulse(s: f32) -> f32 {
+  let phase = fract(s/9. - F.eye.w*1.6 - .31);
+  return 1.-smoothstep(.105,.275,abs(phase-.5));
+}
+// Fixed lamp apertures. A grazing view can span many metres along the wall.
+fn wallLamps(s: f32, h: f32, pitch: f32, size: vec2f) -> vec3f {
+  let pixel = max(vec2f(.035),fwidth(vec2f(s,h)));
+  let cell = s / pitch;
+  let cover = lampCoverage(abs(vec2f((fract(cell)-.5)*pitch,h)),size,pixel);
+  let far = smoothstep(.25,.72,pixel.x/pitch);
+  let area = mix(cover.x,size.x/pitch,far)*cover.y;
+  // Only intensity changes. Blend unresolved sequences to their mean output.
+  return vec3f(area,mix(lampPulse(floor(cell)*pitch),.38,far),cover.y);
+}
 fn wallOchre(i: VO) -> vec4f {
-  let s = i.uvk.y; let h = i.uvk.x; let tm = F.eye.w; let w = i.wp;
+  let s = i.uvk.y; let h = i.uvk.x; let w = i.wp;
   let fw = max(length(fwidth(i.wp)), .002);
+  let lamps = wallLamps(s,h-.62,1.6,vec2f(.44,.07));
+  let distant = smoothstep(42.,75.,distance(F.eye.xyz,w));
+  // Map the raised trapezoid (2) to its backing face (3) for the distant filter.
+  let raised = i.wm.y > 1.5 && i.wm.y < 2.5;
+  let uv = select(i.uvk.zx,vec2f(.5+(i.uvk.z-.5)*(.44-.04*h),.5+.24*h),raised);
+  let lamp = lampCoverage(abs(uv-vec2f(.5,.62)),vec2f(.42,.24),fwidth(uv));
   if (abs(i.wm.x - 9.) < .25) { return islandTop(i,fw); }
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp);
   let nv = max(dot(n, v), 0.);
   let bend = smoothstep(.006, .012, i.uvk.z);
-  if (i.wm.y > .5) {
-    let run = .3 + .7 * step(.62, fract(s / 9. - tm * 1.6));
-    return vec4f(haze(select(vec3f(1., .45, .1) * 4., vec3f(1., .4, .07) * (1.5 + 3.5 * nv) * run, i.wm.y > 1.5), i.wp), 1.);
-  }
+  if (i.wm.y > .5 && i.wm.y < 1.5) { return vec4f(haze(vec3f(1., .45, .1) * 4., i.wp), 1.); }
   /* strip parts: 0 inner wall and top, 1 outer face; modelled: 4 piers, 5 sandstone caps */
   let pier = step(3.5, i.wm.x) * (1. - step(4.5, i.wm.x)); let tooth = step(4.5, i.wm.x);
   let und = step(i.n.z, -.9) * (1. - pier) * (1. - tooth);
@@ -1117,12 +1204,20 @@ fn wallOchre(i: VO) -> vec4f {
   alb *= mix(vec3f(1.), vec3f(.72,.48,.47), stone * (.24 + .76 * sunlit));
   /* inner face slits every 1.6 m, chasing on bends */
   let sx = (fract(s / 1.6) - .5) * 1.6;
-  let slit = (1. - smoothstep(.22 - fw, .22 + fw, abs(sx))) * (1. - smoothstep(.035 - fw * .5, .035 + fw * .5, abs(h - .62))) * inner * step(.3, h) * (1. - sand);
+  let aperture = (1. - smoothstep(.22 - fw, .22 + fw, abs(sx))) * (1. - smoothstep(.035 - fw * .5, .035 + fw * .5, abs(h - .62)));
+  let slit = mix(aperture,lamps.x,distant) * inner * step(.3, h) * (1. - sand);
   alb = mix(alb, vec3f(.03, .012, .006), slit);
-  let chase = .25 + .75 * step(.62, fract(floor(s / 1.6) * 1.6 / 9. - tm * 1.6));
+  let pulse = step(.62, fract(floor(s / 1.6) * 1.6 / 9. - F.eye.w * 1.6));
+  let chase = .25 + .75 * mix(pulse,lamps.y,distant);
   let glowc = vec3f(1., .42, .08) * slit * mix(.35, 2.6 * chase, bend);
   alb *= mix(1., .4, und);
   var c = lit(alb, n, v, mix(.82, .95, sand), 0., sh, mix(1., .45, max(seam, und))) + glowc;
+  if (i.wm.y > 1.5) {
+    if (raised && distant >= 1.) { discard; }
+    let run = .3 + .7*mix(step(.62,fract(s/9. - F.eye.w*1.6)),lampPulse(s),distant);
+    let amber = vec3f(1.,.4,.07)*(1.5 + 3.5*nv)*run;
+    c = mix(c,amber,mix(select(0.,1.,raised),lamp.x*lamp.y,distant));
+  }
   return vec4f(haze(c, i.wp), 1.);
 }
 fn wallAsh(i: VO) -> vec4f {
@@ -1468,7 +1563,7 @@ struct VI { @location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec4f,
 `;
 const MESH_WGSL = FRAME_WGSL + MESH_IO + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) c: vec4f, @location(3) uv: vec2f, @location(4) tint: vec4f, @location(5) lp: vec3f,
-  @location(6) q: vec3f, @location(7) wear: vec4f };
+  @location(6) q: vec3f, @location(7) wear: vec4f, @location(8) @interpolate(flat) shaftId: f32 };
 /* damage per side (front, rear, left, right) at a point, and its max */
 fn sides(q: vec3f, w: vec4f) -> vec4f { return w * vec4f(smoothstep(.1, 1.5, q.x), smoothstep(-.1, -1.5, q.x), smoothstep(.2, .78, q.y), smoothstep(-.2, -.78, q.y)); }
 fn hurt(q: vec3f, w: vec4f) -> f32 { let s = sides(q, w); return max(max(s.x, s.y), max(s.z, s.w)); }
@@ -1542,7 +1637,7 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
   if (i.tint.g >= 5. && round(i.c.a * 255.) == 9.) { normal.x *= i.tint.a * i.tint.a; }
   var tint = i.tint;
   if (round(i.c.a * 255.) == 27.) { tint.a = max(0., i.org.w - 1.); }
-  return VO(cp, w.xyz, (m * vec4f(normal, 0.)).xyz, i.c, i.uv, tint, i.p, q, i.wear * min(i.org.w, 1.));
+  return VO(cp, w.xyz, (m * vec4f(normal, 0.)).xyz, i.c, i.uv, tint, i.p, q, i.wear * min(i.org.w, 1.), i.uv.x);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp);
@@ -1635,7 +1730,8 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
   }
   else if (mat == 13) {
     /* ice crystal: uv.x id, uv.y -1..1 across a face. Refracted interior, clouds, breaks, frost, snow */
-    let w = i.wp; let sid = i.uv.x; let ed = abs(i.uv.y);
+    // Interpolation noise in the crystal ID would change the panel hash per pixel.
+    let w = i.wp; let sid = i.shaftId; let ed = abs(i.uv.y);
     let d = distance(F.eye.xyz, w); let rd = refract(-v, n, .76);
     let o = w + vec3f(sid * 7.3, sid * 3.1, sid * 5.7);
     let p1 = o + rd * .5; let p2 = o + rd * 1.6;

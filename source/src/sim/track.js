@@ -10,6 +10,11 @@ function wallScale(style) {
 function trackWallHeight(tr) {
   return tr.trailerWallHeight ?? TRACK_WALL * wallScale(PLANETS[tr.planet]?.road);
 }
+// A break in the upper deck still has a lower landing with its own rails.
+const lowerRail = (tr, i) => (tr.gap[i] & 4) && tr.under[i];
+const railBase = (tr, i, a, b, u) => lowerRail(tr, i)
+  ? mix(tr.uz[i], tr.uz[(i + 1) % tr.n], u)
+  : tr.quad[a + 2] + (tr.quad[b + 2] - tr.quad[a + 2]) * u;
 const TRACK_RMIN = 26;   // tightest centre-line radius
 const TRACK_BANK = 9 * D2R; // max banking
 const HUMP_UP = 5, HUMP_DOWN = 3, HUMP_H = 2.4; // hump: rise tiles, fall tiles, height

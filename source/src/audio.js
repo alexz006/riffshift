@@ -1,5 +1,5 @@
 // Synthesized sound: engine, tyres, knocks, start tones (built on first input)
-let AC = null, aMaster, aEngB, aFxB, aEng = null, aSkid, aSkidF, aNoise; // aEngB, aFxB: engine and effects volumes
+let AC = null, aMaster, aEngB, aFxB, aEng = null, aSkid, aNoise; // aEngB, aFxB: engine and effects volumes
 // Exhaust loop: pulse pattern for rhythm, resonances for tone.
 // Pitch multipliers from idle to redline. The last two drives also follow road speed.
 const engineDefaults = {
@@ -135,9 +135,19 @@ function audioStart() {
   tread.setPeriodicWave(AC.createPeriodicWave(new Float32Array([0,1,.62,.45,.29,.21,.17,.12,.08]),new Float32Array(9)));
   depth.gain.value = 0; tread.connect(depth); depth.connect(breath.gain); tread.start();
   aEng = { g, f, band, breath, tread, depth };
-  // tyres: band-passed noise by slip
-  const sn = AC.createBufferSource(); sn.buffer = aNoise; sn.loop = true; aSkidF = AC.createBiquadFilter(); aSkidF.type = 'bandpass'; aSkidF.Q.value = 4; aSkid = AC.createGain(); aSkid.gain.value = 0;
-  sn.connect(aSkidF); aSkidF.connect(aSkid); aSkid.connect(aFxB); sn.start();
+  // S2: low tyre friction with a softer tread resonance.
+  const sn = AC.createBufferSource(), cut = AC.createBiquadFilter(), out = AC.createGain();
+  sn.buffer = aNoise; sn.loop = true;
+  cut.type = 'lowpass'; cut.frequency.value = 760 * 1.48; cut.Q.value = -3;
+  cut.connect(out); out.gain.value = 0; out.connect(aFxB);
+  function tyreBand(hz, width, level) {
+    const filter = AC.createBiquadFilter(), mix = AC.createGain();
+    filter.type = 'bandpass'; filter.frequency.value = hz; filter.Q.value = width;
+    mix.gain.value = level; sn.connect(filter).connect(mix).connect(cut);
+    return filter.frequency;
+  }
+  aSkid = { gain: out.gain, body: tyreBand(335, 1.05, .176), rub: tyreBand(760, 2.3, .092) };
+  sn.start();
 }
 // Schedule the stop on the audio clock.
 function audioCarStop() {
@@ -171,7 +181,10 @@ function audioFrame(rev, thr, speed, slip, ground, on, id) {
   target(aEng.depth.gain, id === 'guseniza' && ground ? .72*min(1,road*2.4) : 0, .06);
   target(aEng.g.gain, (.2 + thr*.19 + load*.105) * (p.gain ?? 1), .07);
   const sk = ground && id !== 'devildriver' ? clamp((slip - 0.25) * 1.6, 0, 1) * clamp(speed / 12, 0, 1) : 0;
-  aSkid.gain.setTargetAtTime(sk * 0.3, t, 0.05); aSkidF.frequency.setTargetAtTime(900 + sk * 900 + speed * 8, t, 0.08);
+  const flex = .62 * Math.sin(37 * t) + .38 * Math.sin(61 * t + .6);
+  target(aSkid.body, 335 * (.88 + .12 * sk), .07);
+  target(aSkid.rub, 760 * (.89 + .11 * sk + .035 * flex), .028);
+  target(aSkid.gain, sk * (1 + .13 * flex), .055);
 }
 // knock at speed m/s
 // M3 and L6 share the combat compressor and Effects volume.

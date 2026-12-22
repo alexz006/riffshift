@@ -429,7 +429,7 @@ function carStep(race, ci, btn, steerIn, lvl = 255) {
   if (tall) for (let k = 0; k < 20; k++) { // the floor rests on the top of a rail it is over, sampled across and along
     const s = k < 10 ? 0 : 1, across = k % 10 < 5, part = (k % 5 - 2) * .5, bz = d.z0, q = tr.quad;
     for (let t = hint - 1; t <= hint + 1; t++) {
-      const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if (tr.gap[i] >> s & 1) continue;
+      const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if ((tr.gap[i] >> s & 1) && !lowerRail(tr, i)) continue;
       const ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey), ox = (s ? ey : -ey) / el, oy = (s ? -ex : ex) / el;
       const turn = across ? cb01 * ox + cb11 * oy : cb00 * ox + cb10 * oy; if (abs(turn) < .2) continue;
       let bx = across ? part * d.hx : 0, by = across ? 0 : part * d.hy;
@@ -437,7 +437,7 @@ function carStep(race, ci, btn, steerIn, lvl = 255) {
       if (across) by = move; else bx = move; if (abs(by) >= d.hy || abs(bx) >= d.hx) continue;
       const rx = cb00 * bx + cb01 * by + cb02 * bz, ry = cb10 * bx + cb11 * by + cb12 * bz, rz = cb20 * bx + cb21 * by + cb22 * bz;
       const u = ((px + rx - q[A]) * ex + (py + ry - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (u < 0 || u >= 1 || u < tr.cut[cu] || u > tr.cut[cu + 1]) continue;
-      const depth = q[A + 2] + (q[B + 2] - q[A + 2]) * u + railTop - pz - rz; if (depth <= 0 || depth > RAIL_SINK) break;
+      const depth = railBase(tr, i, A, B, u) + railTop - pz - rz; if (depth <= 0 || depth > RAIL_SINK) break;
       const vn = cbVz + cbWx * ry - cbWy * rx, need = min(depth * 0.2 / dt, 3) - vn; if (need <= 0) break;
       const J = need / cbEff(rx, ry, rz, 0, 0, 1); cbPush(0, 0, J, rx, ry, rz); nf |= 4; knock = max(knock, -vn); break;
     }
@@ -489,25 +489,29 @@ const RAIL_N = [0, 0, 1];
 function railZ(tr, hint, x, y, high) {
   const q = tr.quad;
   for (let t = hint - 3; t <= hint + 3; t++) for (let s = 0; s < 2; s++) {
-    const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if (tr.gap[i] >> s & 1) continue;
+    const i = ((t % tr.n) + tr.n) % tr.n, A = i * 12 + (s ? 3 : 0), B = i * 12 + (s ? 6 : 9); if ((tr.gap[i] >> s & 1) && !lowerRail(tr, i)) continue;
     const ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey), over = ((x - q[A]) * (s ? ey : -ey) + (y - q[A + 1]) * (s ? -ex : ex)) / el; if (over <= 0 || over >= RAIL_OUT) continue;
     const u = ((x - q[A]) * ex + (y - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (u < 0 || u >= 1 || u < tr.cut[cu] || u > tr.cut[cu + 1]) continue;
     const lean = over < RAIL_IN ? high / RAIL_IN : 0, nl = hypot(lean, 1); RAIL_N[0] = (s ? -ey : ey) / el * lean / nl; RAIL_N[1] = (s ? ex : -ex) / el * lean / nl; RAIL_N[2] = 1 / nl;
-    return q[A + 2] + (q[B + 2] - q[A + 2]) * u + high * min(1, over / RAIL_IN);
+    return railBase(tr, i, A, B, u) + high * min(1, over / RAIL_IN);
   }
   return -Infinity;
 }
 // how far a point from zLo to zHi is inside the road's end at a hole, 0 if it is outside. FACE_N: the way out
 const FACE_STEP = 0.25, FACE_DEPTH = 3, FACE_N = [0, 0];
-function faceDepth(tr, hint, px, py, x, y, zLo, zHi, pad) {
+function faceDepth(tr, hint, px, py, pz, x, y, zLo, zHi, pad) {
   const n = tr.n; let best = 0;
   for (let t = hint - 3; t <= hint + 3; t++) {
-    const i = ((t % n) + n) % n; if (!(tr.gap[i] & 4) || tr.under[i]) continue;
-    for (let e = 0; e < 2; e++) {
+    const i = ((t % n) + n) % n; if (!(tr.gap[i] & 4)) continue;
+    // At a broken bridge only the takeoff face exists, down to the lower road.
+    const riser = tr.under[i];
+    // Allow rocking on the upper lip, but stop cars launched back into it at speed.
+    if (riser && pz > (tr.pz[i] + tr.uz[i]) * .5 && cbVx * tr.mx[i] + cbVy * tr.my[i] > -2) continue;
+    for (let e = 0; e < (riser ? 1 : 2); e++) {
       const b = e ? (i + 1) % n : i, s = e ? b : (i + n - 1) % n, sg = e ? 1 : -1; if (tr.gap[s] & 4) continue;
       const mx = sg * tr.mx[b], my = sg * tr.my[b], out = (x - tr.px[b]) * mx + (y - tr.py[b]) * my + pad;
       if (out <= best || out > FACE_DEPTH || (px - tr.px[b]) * mx + (py - tr.py[b]) * my >= 0 || abs(trackSide(tr, s, x, y)) > tr.w[b]) continue;
-      const top = trackSheetZ(tr, s, x, y); if (zLo >= top || zHi <= top - FACE_DEPTH) continue;
+      const top = trackSheetZ(tr, s, x, y); if (zLo >= top || zHi <= (riser ? tr.uz[i] : top - FACE_DEPTH)) continue;
       best = out; FACE_N[0] = -mx; FACE_N[1] = -my;
     }
   }
@@ -522,7 +526,7 @@ function carWalls(race, ci, hint, driving, steer) {
   // speed into the rail at which a tyre mounts it (a wheel striking a step without bounce), for a floor higher than the rail
   const climb = !tall ? 0 : d.wheelR > wallHeight ? sqrt(2 * G_ACC * wallHeight) * d.wheelR / (d.wheelR - wallHeight) : Infinity, tyreZ = C[o + C_PZ] + d.wz - d.travel - d.wheelR;
   let hit = false, worst = 0, ends = false;
-  for (let t = hint - 3; t <= hint + 3; t++) { const i = ((t % n) + n) % n; if (tr.gap[i] & 4 && !tr.under[i]) ends = true; }
+  for (let t = hint - 3; t <= hint + 3; t++) { const i = ((t % n) + n) % n; if (tr.gap[i] & 4) ends = true; }
   for (let pass = 0; pass < 2; pass++) {
     let best = 0, bnx = 0, bny = 0, brx = 0, bry = 0;
     const px = C[o + C_PX], py = C[o + C_PY], pz = C[o + C_PZ];
@@ -533,20 +537,20 @@ function carWalls(race, ci, hint, driving, steer) {
       const cut = k & 4, bx = (k & 2 ? oxR : oxF) + (cut ? (k & 2 ? O[3] : -O[3]) : 0), by = (k & 1 ? -1 : 1) * (oy - (cut || k > 7 ? 0 : O[4]));
       const rx = cb00 * bx + cb01 * by + cb02 * d.z0, ry = cb10 * bx + cb11 * by + cb12 * d.z0, cz = pz + cb20 * bx + cb21 * by + cb22 * d.z0;
       const x = px + rx, y = py + ry;
-      if (ends && k < 8) { const f = faceDepth(tr, hint, px, py, x, y, cz + FACE_STEP, cz + cb22 * (d.z1 - d.z0), 0); if (f > best) { best = f; bnx = FACE_N[0]; bny = FACE_N[1]; brx = rx; bry = ry; } }
+      if (ends && k < 8) { const f = faceDepth(tr, hint, px, py, pz, x, y, cz + FACE_STEP, cz + cb22 * (d.z1 - d.z0), 0); if (f > best) { best = f; bnx = FACE_N[0]; bny = FACE_N[1]; brx = rx; bry = ry; } }
       if (k < 8) for (let t = hint - 3; t <= hint + 3; t++) {
         const i = ((t % n) + n) % n, e = i * 12;
         if ((x - tr.px[i]) * tr.mx[i] + (y - tr.py[i]) * tr.my[i] < 0) continue;
         const j = (i + 1) % n; if ((x - tr.px[j]) * tr.mx[j] + (y - tr.py[j]) * tr.my[j] >= 0) continue;
         for (let s = 0; s < 2; s++) {
-          if (tr.gap[i] >> s & 1) continue; // no wall
+          if ((tr.gap[i] >> s & 1) && !lowerRail(tr, i)) continue; // no wall
           // left (s = 0) or right edge, normal onto the road
           const A = e + (s ? 3 : 0), B = e + (s ? 6 : 9), ex = q[B] - q[A], ey = q[B + 1] - q[A + 1], el = hypot(ex, ey);
           const nx = (s ? -ey : ey) / el, ny = (s ? ex : -ex) / el, out = -((x - q[A]) * nx + (y - q[A + 1]) * ny);
           if (out <= 0 || out > 4) continue;
           if (offRoad && (px - q[A]) * nx + (py - q[A + 1]) * ny < 0) continue;
           const uu = ((x - q[A]) * ex + (y - q[A + 1]) * ey) / (el * el), cu = (i * 2 + s) * 2; if (uu < tr.cut[cu] || uu > tr.cut[cu + 1]) continue; // wall cut
-          const u = clamp(uu, 0, 1), top = q[A + 2] + (q[B + 2] - q[A + 2]) * u + wallHeight;
+          const u = clamp(uu, 0, 1), top = railBase(tr, i, A, B, u) + wallHeight;
           const into = -(C[o + C_VX] * nx + C[o + C_VY] * ny);
           if (tall ? out > RAIL_FACE + max(0, into) / SIM_HZ || into >= climb || tyreZ > top : cz > top) continue; // it flew over, or its tyres mount the rail
           if (out > best) { best = out; bnx = nx; bny = ny; brx = rx; bry = ry; }
@@ -566,7 +570,7 @@ function carWalls(race, ci, hint, driving, steer) {
 
     if (ends) for (let w = 0; w < 4; w++) { // a wheel with its centre below the road's end
       const h = d.wz - C[o + C_SUSP + w], rx = cb00 * d.wx[w] + cb01 * d.wy[w] + cb02 * h, ry = cb10 * d.wx[w] + cb11 * d.wy[w] + cb12 * h, z = pz + cb20 * d.wx[w] + cb21 * d.wy[w] + cb22 * h;
-      const f = faceDepth(tr, hint, px, py, px + rx, py + ry, z, z + d.wheelR, d.wheelR); if (f > best) { best = f; bnx = FACE_N[0]; bny = FACE_N[1]; brx = rx; bry = ry; }
+      const f = faceDepth(tr, hint, px, py, pz, px + rx, py + ry, z, z + d.wheelR, d.wheelR); if (f > best) { best = f; bnx = FACE_N[0]; bny = FACE_N[1]; brx = rx; bry = ry; }
     }
     // inner wall corners against the body outline
     for (let t = hint - 3; t <= hint + 3; t++) {
