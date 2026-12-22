@@ -1,10 +1,15 @@
 // Keep the history with the race, including off-camera drivers. The GPU only
-// needs the nearby strips, rasterized into a 64 m square ahead of the camera.
+// needs the nearby strips. Keep 16 texels per metre and an even map size
+// so the grid stays aligned when the coverage changes (64 m at 100%).
 const trailHistory = new WeakMap();
-const trailMap = tex(1024, 1024, 'rgba16float', TU.TEXTURE_BINDING | TU.RENDER_ATTACHMENT).createView();
-const trailStride = 12, trailData = new Float32Array(8192 * trailStride);
+const trailTexture = distance => {
+  const size = 2 * Math.round(512 * distance / 100);
+  return tex(size, size, 'rgba16float', TU.TEXTURE_BINDING | TU.RENDER_ATTACHMENT);
+};
+let trailTex = trailTexture(gfxActive.distance), trailMap = trailTex.createView();
+const trailStride = 12, trailData = new Float32Array(32768 * trailStride);
 const trailBuffer = device.createBuffer({size: trailData.byteLength, usage: BU.VERTEX | BU.COPY_DST});
-const sprayData = new Float32Array(2048 * trailStride);
+const sprayData = new Float32Array(8192 * trailStride);
 const sprayBuffer = device.createBuffer({size:sprayData.byteLength,usage:BU.VERTEX | BU.COPY_DST});
 const trailLayout = [{arrayStride: 48, stepMode: 'instance', attributes: [0,1,2].map(i =>
   ({shaderLocation:i, offset:16*i, format:'float32x4'}))}];
@@ -56,7 +61,7 @@ function heapImpact(h,r,C,i,fx,fy,lx,ly) {
   }
   front.heap=heap;
 }
-function sprayContact(h,r,x,y,z,tile,vx,vy,side) {
+function sprayContact(h,r,x,y,z,tile,vx,vy,side,onDeck) {
   const tr=r.track;
   if (vx*vx+vy*vy<4) return;
   for (let k=0;k<3;k++) {
@@ -74,7 +79,7 @@ function sprayContact(h,r,x,y,z,tile,vx,vy,side) {
   for (const b of h.heaps) if (!r.items[b.index] && abs(z-b.z)<.8 && (x-b.x)**2+(y-b.y)**2<b.r*b.r) {
     surface=-1; break;
   }
-  h.puffs.push({x,y,z,vx,vy,side,across,s,hw,surface,tick:r.tick,seed:(++h.serial*.618034)%1});
+  h.puffs.push({x,y,z,vx,vy,side,across,s,hw,surface:onDeck ? -1 : surface,tick:r.tick,seed:(++h.serial*.618034)%1});
 }
 function trailStep(r, C) {
   const tr = r.track;
@@ -108,10 +113,16 @@ function trailStep(r, C) {
       const x=C[o+C_PX]+bx*fx+by*lx, y=C[o+C_PY]+bx*fy+by*ly;
       const len=prev.valid ? hypot(x-prev.x,y-prev.y) : 0;
       if (prev.valid && len<.46) continue;
-      const z=roadDrawnZ(tr,tile,x,y);
+      let z=roadDrawnZ(tr,tile,x,y), onDeck=false;
+      // Sample each tyre separately where the deck rises above the road.
+      if (tr.isl[tile] && (roadStyle(tr.planet)===2 || roadStyle(tr.planet)===5) &&
+          trackRay(tr,x,y,z+2,0,0,-1,3,tile)) {
+        const lift=2-TR_HIT[0];
+        if (lift>.1) { z+=lift; onDeck=lift>TRACK_WALL-.1; }
+      }
       if (abs(z-(C[o+C_PZ]-d.restZ))>.8) { prev.valid=false; continue; }
       if (len>0 && len<5 && abs(z-prev.z)<1.5) {
-        sprayContact(h,r,x,y,z,tile,C[o+C_VX],C[o+C_VY],sign(by));
+        sprayContact(h,r,x,y,z,tile,C[o+C_VX],C[o+C_VY],sign(by),onDeck);
         // Hover drives stir the surface without stamping a tyre pattern.
         if (d.type!==4 && d.type!==7) {
           const key=floor(x/16)*65536+floor(y/16);
@@ -132,16 +143,15 @@ function drawTrails(e, cam, race, C) {
   const h=trailStep(race,C);
   let k=0;
   // Match printUV in the shader. The last row of VP gives the view direction.
-  const x=cam.ex+16*mVP[3], y=cam.ey+16*mVP[7];
-  const cx=floor(x/16), cy=floor(y/16);
-  for (let u=cx-3;u<=cx+3;u++) for (let v=cy-3;v<=cy+3;v++) {
+  const far=trailTex.width/1024, x=cam.ex+16*far*mVP[3], y=cam.ey+16*far*mVP[7], reach=38*far;
+  for (let u=floor((x-reach)/16);u<=floor((x+reach)/16);u++) for (let v=floor((y-reach)/16);v<=floor((y+reach)/16);v++) {
     const cell=h.cells.get(u*65536+v);
     if (!cell) continue;
     let gone=0;
     while (gone<cell.length && h.lap-cell[gone].lap>1.3) gone++;
     if (gone) cell.splice(0,gone);
     for (const t of cell) {
-      if (abs(t.x-x)>38 || abs(t.y-y)>38 || k>=trailData.length) continue;
+      if (abs(t.x-x)>reach || abs(t.y-y)>reach || k>=trailData.length) continue;
       const age=h.lap-t.lap;
       trailData[k++]=t.ax; trailData[k++]=t.ay; trailData[k++]=t.az; trailData[k++]=t.width;
       trailData[k++]=t.x; trailData[k++]=t.y; trailData[k++]=t.z; trailData[k++]=t.run;
@@ -157,7 +167,7 @@ function drawTrails(e, cam, race, C) {
   p.end();
   let m=0;
   for (const a of h.puffs) {
-    if (abs(cam.ex-a.x)>96 || abs(cam.ey-a.y)>96 || m>=sprayData.length) continue;
+    if (max(abs(cam.ex-a.x), abs(cam.ey-a.y))>.96*gfxActive.distance || m>=sprayData.length) continue;
     sprayData[m++]=a.x; sprayData[m++]=a.y; sprayData[m++]=a.z; sprayData[m++]=(race.tick-a.tick)*SIM_DT;
     sprayData[m++]=a.vx; sprayData[m++]=a.vy; sprayData[m++]=a.side; sprayData[m++]=a.seed;
     sprayData[m++]=a.across; sprayData[m++]=a.s; sprayData[m++]=a.hw; sprayData[m++]=a.surface;

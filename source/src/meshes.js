@@ -3071,6 +3071,7 @@ function wallMesh(tr, depth, style = 0) {
   let fmk = 0; // face kind: 0 plain, 1 rime and icicles, 2 pier crystal
   const face = (A, B, Cc, D, nx, ny, nz, s) => { const c0 = v.length / NF; for (const p of [A, B, Cc, D]) v.push(p[0], p[1], p[2], nx, ny, nz, p[3], s, 0, fmk, 0); ix.push(c0, c0 + 1, c0 + 2, c0, c0 + 2, c0 + 3); };
   // Sweep the island wall around two quarter circles and across the flat end.
+  const deckKind = style === 2 || style === 5 ? 9 : 0;
   const isle = (k, dir = 0) => {
     const R = ISLE_CORNER, flat = tr.isl[k] - R, dx = tr.mx[k], dy = tr.my[k];
     const rows = islandRows(tr, k, dir);
@@ -3092,7 +3093,9 @@ function wallMesh(tr, depth, style = 0) {
       for (let e = 0; e < 2; e++) {
         if (e === (dir > 0 ? 1 : 0)) join(prev[e], cur[e]); else join(cur[e], prev[e]);
       }
+      fmk = deckKind;
       face(row[0][2], next[0][2], next[1][2], row[1][2], 0, 0, 1, tr.sd[k]);
+      fmk = 0;
       row = next; prev = cur;
     }
     return row;
@@ -3101,7 +3104,9 @@ function wallMesh(tr, depth, style = 0) {
     const j = (i + 1) % n; if (!tr.isl[i] || !tr.isl[j]) continue;
     const A = isle(i, tr.isl[(i + n - 1) % n] ? 0 : -1), B = isle(j, tr.isl[(j + 1) % n] ? 0 : 1), s = tr.sd[i];
     for (let e = 0; e < 2; e++) for (let p = 0; p < 2; p++) face(A[e][p], B[e][p], B[e][p + 1], A[e][p + 1], -tr.dy[i] * (e ? 1 : -1), tr.dx[i] * (e ? 1 : -1), p ? 0.1 : 0.3, s);
+    fmk = deckKind;
     const T = (pt) => [pt[0], pt[1], pt[2], 1.2]; face(T(A[0][2]), T(B[0][2]), T(B[1][2]), T(A[1][2]), 0, 0, 1, s);
+    fmk = 0;
   }
   const pierKind = style ? (style === 2 ? 2 : 4) : 0;
   const pierHead = k => tr.pz[k] - depth + .35;

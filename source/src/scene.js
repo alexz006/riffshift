@@ -30,7 +30,27 @@ const sPano = device.createSampler({ magFilter: 'linear', minFilter: 'linear', m
 const PANO_MIPS = 6;
 const frameBGOf = (c, c2) => device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: frameU } }, { binding: 1, resource: sunV }, { binding: 2, resource: sShadow },
   { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap }] });
-const frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView()); let frameBG = frameBG0, panoOn = -1; // frameBG0: no panorama
+let frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView()), frameBG = frameBG0, panoOn = -1; // frameBG0: no panorama
+async function resizeTrails(distance) {
+  device.pushErrorScope('out-of-memory');
+  const next = trailTexture(distance);
+  const error = await device.popErrorScope();
+  if (error) { next.destroy(); throw error; }
+  const old = trailTex;
+  trailTex = next;
+  trailMap = next.createView();
+  // All cached panorama groups also sample the shared print map.
+  const active = frameBG;
+  frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView());
+  frameBG = frameBG0;
+  for (const P of Object.values(panos)) {
+    if (!P.bg) continue;
+    const current = P.bg === active;
+    P.bg = frameBGOf(P.ts[0].createView(), P.ts[P.ts.length - 1].createView());
+    if (current) frameBG = P.bg;
+  }
+  old.destroy();
+}
 function panoSet(p, preloadRound) {
   const preload = preloadRound !== undefined;
   if (!preload) panoOn = -1;
@@ -123,6 +143,7 @@ if (FSR) upPipes = await loadFSR();
 async function sceneGraphics(g) {
   // Keep the current frame resources active until the optional shaders are ready.
   if (gfxFSR(g)) await loadFSR();
+  if (g.distance !== gfxActive.distance) await resizeTrails(g.distance);
   // Automatic resolution may have moved during the load.
   const scale = gfxResolution(g), fsr = gfxFSR(g) && !!fsrCache, bloom = gfxBloom(g);
   const resize = scale !== UP || fsr !== FSR || bloom !== BLOOM_LV;
@@ -345,7 +366,7 @@ const pPlume = await (() => {
     vertex:{module,entryPoint:'vs',buffers:trailLayout}, fragment:{module,entryPoint:'fs',targets:[{format:HDR,blend:trailBlend}]},
     primitive:{topology:'triangle-strip'}});
 })();
-const plumeData = new Float32Array(4096 * trailStride);
+const plumeData = new Float32Array(16384 * trailStride);
 const plumeBuffer = device.createBuffer({size:plumeData.byteLength,usage:BU.VERTEX | BU.COPY_DST});
 let plumeCount = 0;
 function plume(x,y,z,r,opacity,heat,seed,age,dx=0,dy=0,dz=0,kind=0) {
@@ -391,10 +412,11 @@ function damageSmoke(r, cars, cam) {
     h.tick=now;
   }
   for (const c of h.clouds) {
-    if (abs(c.x-cam.ex)>130 || abs(c.y-cam.ey)>130) continue;
+    const far=max(abs(c.x-cam.ex), abs(c.y-cam.ey))/(1.3*gfxActive.distance);
+    if (far>1) continue;
     const a=(now-c.tick)/duration, s=c.seed, w=a*(.35+.5*s), k=c.strength;
     plume(c.x+w*cos(31*s),c.y+w*sin(31*s),c.z+a*(1.8+s),
-      (.36+.26*k+a*(.6+.5*k))*(.85+.3*s),(.2+.42*k)*(1-a)**2,-1,s,a);
+      (.36+.26*k+a*(.6+.5*k))*(.85+.3*s),(.2+.42*k)*(1-a)**2*(1-sstep(.7,1,far)),-1,s,a);
   }
 }
 // Keep exhaust in world space after impact. A shot slot can be reused
@@ -434,10 +456,11 @@ function rocketSmoke(r,cam) {
     h.tick=now;
   }
   for (const c of h.clouds) {
-    if (abs(c.x-cam.ex)>110 || abs(c.y-cam.ey)>110) continue;
+    const far=max(abs(c.x-cam.ex), abs(c.y-cam.ey))/(1.1*gfxActive.distance);
+    if (far>1) continue;
     const a=(now-c.tick)/duration, s=c.seed, w=a*.18;
     plume(c.x+w*cos(17*s),c.y+w*sin(17*s),c.z+a*(.42+.24*s),
-      (.26+.86*a)*(.85+.3*s),.85*(1-a)**2,max(0,1-a*10),s,a,0,0,0,3);
+      (.26+.86*a)*(.85+.3*s),.85*(1-a)**2*(1-sstep(.7,1,far)),max(0,1-a*10),s,a,0,0,0,3);
   }
 }
 function wreckFire(x,y,z,t,id) {
@@ -523,10 +546,10 @@ function sceneDraw(cam, race, cars, lamps, time) {
   // sun view: square around the camera target, snapped to texels
   if (SH_N) {
     mat4Look(mV, SUN[0] * 300, SUN[1] * 300, SUN[2] * 300, 0, 0, 0);
-    const tx = SH_SPAN / SH_N, fx = cam.tx + (cam.tx - cam.ex) * 0.12, fy = cam.ty + (cam.ty - cam.ey) * 0.12, fz = cam.tz;
+    const span = SH_SPAN * gfxActive.distance / 100, tx = span / SH_N, fx = cam.tx + (cam.tx - cam.ex) * 0.12, fy = cam.ty + (cam.ty - cam.ey) * 0.12, fz = cam.tz;
     const sx = round((mV[0] * fx + mV[4] * fy + mV[8] * fz) / tx) * tx, sy = round((mV[1] * fx + mV[5] * fy + mV[9] * fz) / tx) * tx, sz = mV[2] * fx + mV[6] * fy + mV[10] * fz;
     mV[12] -= sx; mV[13] -= sy; mV[14] -= sz;
-    mat4Ortho(mP, SH_SPAN / 2, SH_SPAN / 2, 50, 650); mat4Mul(mSun, mP, mV);
+    mat4Ortho(mP, span / 2, span / 2, 50, 650); mat4Mul(mSun, mP, mV);
   }
   frameF.set(mVP, 0); frameF.set(mIVP, 16); frameF.set(mSun, 32);
   frameF.set([cam.ex, cam.ey, cam.ez, time, SUN[0], SUN[1], SUN[2], SH_N && !cam.shotsOnly ? 1 : 0, SUN_COL[0], SUN_COL[1], SUN_COL[2], 1 / max(SH_N, 1), 0.00055, 1, 0.7, lamps,
@@ -540,6 +563,8 @@ function sceneDraw(cam, race, cars, lamps, time) {
     frameF.set([T[a + IT_SD], -side, T[a] === IT_BACK ? -1 : 1, 1 - tr.kap[k] * side], 104 + 4 * frameF[65]++);
   }
   frameF[136] = gfxActive.distance / 100;
+  frameF[137] = panoOn === tr.planet && PV(panoOn) === 'mojave2' ? 1 : 0;
+  frameF[138] = trailTex.width / 1024;
   Q.writeBuffer(frameU, 0, frameF);
   postF[0] = 0.62; postF[1] = BLOOM_LV ? 0.35 : 0; postF[2] = time % 64; Q.writeBuffer(postU, 0, postF);
   // instances: bodies, 4 wheels per car, gate, 5 lamps

@@ -54,6 +54,7 @@ async function raceNew(seed, isDemo) {
 
 // ---- camera: isometric, chase or drone
 const cam = { ex: 0, ey: 0, ez: 50, tx: 0, ty: 0, tz: 0, fov: 0.5 };
+const camNow = { ...camSet }; let camRoll = 0;
 let camSnap = true, camYaw = 0, camLx = 0, camLy = 0, camZoom = 0.5, demoCam = -1, demoFix = null, orbA = 2.5, orbP = 0.3, orbD = 9, orbOff = 0.2, camWas = -2; // menu orbit view: mouse turns, wheel zooms
 const carLift = new Float32Array(16); // per-car draw lift
 let finT = 0, finShot = -1, finCar = 0; const FIN_FLY = 2.5, FIN_CUT = 4.5; // time since finish, broadcast shot, fly-on time, shot length
@@ -76,6 +77,7 @@ function camFrame(dt, cars, me) {
   const o = me * CAR_N, x = cars[o + C_PX], y = cars[o + C_PY], z = cars[o + C_PZ], qx = cars[o + C_QX], qy = cars[o + C_QY], qz = cars[o + C_QZ], qw = cars[o + C_QW];
   const fx = 1 - 2 * (qy * qy + qz * qz), fy = 2 * (qx * qy + qw * qz), yaw = atan2(fy, fx), vx = cars[o + C_VX], vy = cars[o + C_VY];
   const k = (r) => camSnap ? 1 : 1 - exp(-dt * r);
+  for (const f in camSet) { const hood = f === 'back' || f === 'drone'; if (hood && camSet[f] && camNow[f] < 5) camNow[f] = 5; camNow[f] += (camSet[f] - camNow[f]) * k(7); if (hood && !camSet[f] && camNow[f] < 5) camNow[f] = 0; }
   // the point over the bonnet, its height led by the climb rate
   const fz = 2 * (qx * qz - qw * qy), hood = () => { const d = race.desc[me], a = 0.55 * d.hx, h = d.z0 + 0.8 * (d.z1 - d.z0) + 0.1; return [x + fx * a + 2 * (qx * qz + qw * qy) * h, y + fy * a + 2 * (qy * qz - qw * qx) * h, z + fz * a + (1 - 2 * (qx * qx + qy * qy)) * h + cars[o + C_VZ] / 6]; };
   if (demo) { const m = demoFix !== null ? demoFix : -1; if (m !== demoCam) { demoCam = m; camSnap = true; } }
@@ -104,7 +106,7 @@ function camFrame(dt, cars, me) {
     cam.tx = x + camLx; cam.ty = y + camLy; cam.tz += (z - cam.tz) * k(4);
     // farther off at speed
     camZoom += (0.5 + min(hypot(vx, vy), 60) * 0.0035 - camZoom) * k(1.5);
-    const rise = 52 * camSet.topH / 100 * camZoom, flat = rise / tan(CAM_TILT + camSet.topTilt * PI / 180) / sqrt(2);
+    const rise = 52 * camNow.topH / 100 * camZoom, flat = rise / tan(CAM_TILT + camNow.topTilt * PI / 180) / sqrt(2);
     cam.ex = cam.tx + flat; cam.ey = cam.ty + flat; cam.ez = cam.tz + rise; cam.fov = 0.56;
   } else if (mode === 2) {
     // drone: aims at a road point ahead of the car, lagging
@@ -116,15 +118,15 @@ function camFrame(dt, cars, me) {
     }
     let d = want - camYaw; d = atan2(sin(d), cos(d)); camYaw += d * k(2.4);
     // in the options the view stands where it trails at speed
-    const far = camSet.drone / 100, run = see >= 0 ? max(sp, 45) : sp, back = (9.5 + run * 0.06 + (see >= 0 ? run / 5 : 0)) * far, cx = cos(camYaw), cy = sin(camYaw), at = far ? null : hood(), lead = at ? 1 / 9 : 0;
+    const far = camNow.drone / 100, run = see >= 0 ? max(sp, 45) : sp, back = (9.5 + run * 0.06 + (see >= 0 ? run / 5 : 0)) * far, cx = cos(camYaw), cy = sin(camYaw), at = far ? null : hood(), lead = at ? 1 / 9 : 0;
     if (at) { cam.ex = at[0]; cam.ey = at[1]; cam.ez += (at[2] - cam.ez) * k(6); }
-    else { const rate = k(5 / far); cam.ex += (x - cx * back - cam.ex) * rate; cam.ey += (y - cy * back - cam.ey) * rate; cam.ez += (z + (5.2 + run * 0.025) * camSet.droneH / 100 - cam.ez) * k(3); }
+    else { const rate = k(5 / far); cam.ex += (x - cx * back - cam.ex) * rate; cam.ey += (y - cy * back - cam.ey) * rate; cam.ez += (z + (5.2 + run * 0.025) * camNow.droneH / 100 - cam.ez) * k(3); }
     cam.tx += (x + cx * 7 + vx * lead - cam.tx) * k(9); cam.ty += (y + cy * 7 + vy * lead - cam.ty) * k(9); cam.tz += (z + 0.6 + (at ? fz * 7 : 0) - cam.tz) * k(6); cam.fov = 0.82 + min(run, 60) * 0.002;
   } else {
     let d = yaw - camYaw; d = atan2(sin(d), cos(d)); if (!(cars[o + C_CLUTCH] > 0) || camSnap) camYaw += d * k(5.5); // hold heading while the car slides
-    const sp = hypot(vx, vy), back = (7.6 + sp * 0.045) * camSet.back / 100, cx = cos(camYaw), cy = sin(camYaw), at = back ? null : hood();
+    const sp = hypot(vx, vy), back = (7.6 + sp * 0.045) * camNow.back / 100, cx = cos(camYaw), cy = sin(camYaw), at = back ? null : hood();
     if (at) { cam.ex = at[0]; cam.ey = at[1]; cam.ez += (at[2] - cam.ez) * k(6); }
-    else { cam.ex = x - cx * back; cam.ey = y - cy * back; cam.ez += (z + 3.0 * camSet.backH / 100 - cam.ez) * k(6); }
+    else { cam.ex = x - cx * back; cam.ey = y - cy * back; cam.ez += (z + 3.0 * camNow.backH / 100 - cam.ez) * k(6); }
     cam.tx = x + cx * 5; cam.ty = y + cy * 5; cam.tz += (z + 1.0 + (at ? fz * 5 : 0) - cam.tz) * k(8); cam.fov = 0.95 + min(sp, 60) * 0.004;
   }
   camSnap = false;
@@ -362,7 +364,13 @@ $('fa').onclick = () => race.names ? netMenu('mproom') : raceStart();
 $('ov').onclick = () => $('v').classList.add('on'); $('vx').onclick = () => $('v').classList.remove('on'); $('v').onclick = (e) => { if (e.target === $('v')) $('v').classList.remove('on'); };
 $('fm').onclick = async () => { if (race.names) { netLeave(); return netMenu('mp'); } await raceNew(raceSeed, true); menuShow(true); campShow('single'); setShow(); };
 $('bk').onclick = () => { held = false; heldMark(); campShow('main'); };
-KEY_ONCE.cam = () => { if (demo) return; optCam = (optCam + 1) % 3; keep('scrapCam', optCam); camSnap = true; };
+addEventListener('wheel', (e) => {
+  if (demo || paused || body.className !== 'g' || camSee() >= 0 || race.cars[me * CAR_N + C_FIN] >= 0) return;
+  e.preventDefault(); camRoll += e.deltaMode ? e.deltaY * 30 : e.deltaY;
+  const n = Math.trunc(camRoll / 50), f = ['topH', 'back', 'drone'][optCam]; if (!n) return;
+  camRoll -= n * 50; camSet[f] = min(CAM_LIMITS[f][1], max(CAM_LIMITS[f][0], camSet[f] + n * 5)); keep('scrapCamSet', JSON.stringify(camSet));
+}, { passive: false });
+KEY_ONCE.cam = () => { if (demo) return; camRoll = 0; optCam = (optCam + 1) % 3; keep('scrapCam', optCam); camSnap = true; };
 // menu view: drag orbits, wheel zooms
 { const cv = $('c'); let on = false, px = 0, py = 0;
   cv.addEventListener('pointerdown', (e) => { if (!demo) return; on = true; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });

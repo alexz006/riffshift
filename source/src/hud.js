@@ -6,6 +6,37 @@ const hudSet = (() => { const last = {}; return (id, t) => { if (last[id] !== t)
 const hudPips = (() => { const last = {}; return (id, n, of) => { const k = n + '/' + of; if (last[id] !== k) { last[id] = k; let h = ''; for (let i = 0; i < max(n, of); i++) h += i < n ? '<em class=on></em>' : '<em></em>'; $(id).innerHTML = h; $(id).parentElement.style.display = of ? '' : 'none'; } }; })();
 const fmtTime = (ticks) => { const s = ticks / SIM_HZ, m = floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 let hudMapTr = null, hudMapF = null, hudMapZ = 1, hudMapA = null, hudMapT = 0, hudCount = -1;
+const mapOptions = {
+  corner: ['Bottom left', 'Bottom right', 'Top left', 'Top right'],
+  view: ['Full track', 'Navigator 3D'],
+  rotate: ['Fixed', 'Follow track'],
+  style: ['Classic', 'Neon', 'Guide'],
+  marker: ['Circle', 'Cursor']
+};
+const mapPrefs = {};
+for (const key of Object.keys(mapOptions)) {
+  const saved = +kept('scrapMap.' + key, -1);
+  if (mapOptions[key][saved]) mapPrefs[key] = saved;
+}
+const mapCorners = ['bl','br','tl','tr'];
+const mapSliders = { size: ['Size',70,150,100], transparency: ['Transparency',0,100,0] };
+for (const [key, [,lo,hi,initial]] of Object.entries(mapSliders)) {
+  const saved = +kept('scrapMap.' + key, initial);
+  mapPrefs[key] = saved >= lo && saved <= hi && saved % 5 === 0 ? saved : initial;
+}
+function mapAppearance() {
+  body.style.setProperty('--map-scale', mapPrefs.size / 100);
+  body.style.setProperty('--map-opacity', 1 - mapPrefs.transparency / 100);
+}
+mapAppearance();
+const mapCorner = () => mapPrefs.corner ?? (touchOn ? 2 : 0);
+const mapRotates = () => mapPrefs.rotate !== 0;
+const mapHorizon = () => mapRotates() ? .26 : .05;
+const mapPosition = () => {
+  $('h').dataset.map = mapCorners[mapPrefs.corner] ?? 'auto';
+  $('hm').style.setProperty('--map-lift', mapPrefs.view ? -100 * mapHorizon() + '%' : '0%');
+};
+mapPosition();
 // circuit outline fitted to px square: path, scale, offset
 function mapFit(tr, px) {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < tr.n; i++) { x0 = min(x0, tr.px[i]); x1 = max(x1, tr.px[i]); y0 = min(y0, tr.py[i]); y1 = max(y1, tr.py[i]); }
@@ -13,11 +44,130 @@ function mapFit(tr, px) {
   for (let i = 0; i <= tr.n; i++) { const q = i % tr.n; path[i ? 'lineTo' : 'moveTo'](x + tr.px[q] * k, y - tr.py[q] * k); }
   return { k, x, y, path };
 }
+function mapZoom(tr, f, px, width) {
+  // Reserve space for the marker before projecting the road, including at the tip of a hairpin.
+  const radius = clamp(width * .076, 9, 18);
+  const room = .5 - ((mapPrefs.marker === 1 ? 1.65 : 1) * radius + 2) / width;
+  if (!mapRotates()) return min(1, room / .41);
+  let z = 1;
+  for (let i = 0; i < tr.n; i++) z = min(z, px * min(.43, room) / hypot(f.x + tr.px[i] * f.k - px / 2, f.y - tr.py[i] * f.k - px / 2));
+  return z;
+}
 // road and start line
-function mapRoad(c, tr, f, px) {
+function mapRoad(c, tr, f, px, style = 0) {
   c.clearRect(0, 0, px, px); c.lineJoin = 'round';
-  c.strokeStyle = '#1a0f0c'; c.lineWidth = px * 0.075; c.stroke(f.path); c.strokeStyle = '#ffe2c2'; c.lineWidth = px * 0.04; c.stroke(f.path);
+  const line = (color, w) => { c.strokeStyle = color; c.lineWidth = px * w; c.stroke(f.path); };
+  if (style === 1) {
+    line('#10102a', .081); line('#55f5ff', .057); line('#20346d', .028);
+  } else if (style === 2) {
+    line('#0a1225', .087); line('#baf7cd', .065); line('#104844', .049);
+    // Sample by lap distance, independent of tile density and map orientation.
+    if (!f.arrows) {
+      const arrows = f.arrows = new Path2D(), count = max(6, round(tr.len * f.k / (px * .17)));
+      for (let a = 0, i = 0; a < count; a++) {
+        const s = (a + .5) * tr.len / count;
+        while (i + 1 < tr.n && tr.sd[i + 1] <= s) i++;
+        const dx = tr.dx[i], dy = -tr.dy[i], d = (s - tr.sd[i]) * f.k;
+        const x = f.x + tr.px[i] * f.k + dx * d, y = f.y - tr.py[i] * f.k + dy * d, r = px * .025;
+        arrows.moveTo(x - (dx + dy) * r, y + (dx - dy) * r);
+        arrows.lineTo(x + dx * r, y + dy * r);
+        arrows.lineTo(x - (dx - dy) * r, y - (dx + dy) * r);
+      }
+    }
+    c.strokeStyle = '#102623'; c.lineWidth = px * .035; c.stroke(f.arrows);
+    c.strokeStyle = '#a4ff75'; c.lineWidth = px * .018; c.stroke(f.arrows);
+  } else {
+    line('#1a0f0c', .075); line('#ffe2c2', .04);
+  }
   c.save(); c.translate(f.x + tr.px[0] * f.k, f.y - tr.py[0] * f.k); c.rotate(-atan2(tr.dy[0], tr.dx[0])); c.fillStyle = '#ff7b2e'; c.fillRect(-px * 0.012, -px * 0.05, px * 0.024, px * 0.1); c.restore();
+}
+const navTilt = .46;
+function mapPlayer(c, px, scale, ox, oy, angle, place) {
+  const cursor = mapPrefs.marker === 1;
+  const r = clamp(px * .076, 9 * scale, 18 * scale) * (cursor && mapPrefs.view ? 1.15 : 1);
+  const pad = (cursor ? 1.65 : 1) * r + 2 * scale;
+  const padY = mapPrefs.view ? pad * 1.25 * navTilt : pad;
+  const x = clamp(ox, pad, px - pad), y = clamp(oy, padY, px - padY);
+  c.save(); c.translate(x,y); c.beginPath();
+  // Tilt the marker in the road plane before applying the car heading.
+  if (mapPrefs.view) c.scale(1.25, 1.25 * navTilt);
+  if (cursor) {
+    c.save(); c.rotate(angle);
+    c.moveTo(1.65*r,0); c.lineTo(-1.1*r,1.18*r); c.lineTo(-.72*r,0); c.lineTo(-1.1*r,-1.18*r);
+    c.closePath(); c.restore();
+  } else c.arc(0,0,r,0,TAU);
+  c.fillStyle = '#ffda46'; c.fill();
+  c.strokeStyle = '#171322'; c.lineWidth = 2 * scale; c.lineJoin = 'round'; c.stroke();
+  // Keep the tilted place digit narrow enough to read on the small map.
+  if (mapPrefs.view) c.scale(.72, 1.12);
+  const size = cursor ? 1.13 : 1.48;
+  c.fillStyle = '#171322'; c.font = `900 ${round(r * size)}px Rubik, sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  c.fillText(String(place), 0, r * size * .36, r * size);
+  c.restore();
+}
+// Tilt the local road plane in perspective. Clamp the denominator behind the
+// near edge so distant cars behind the player cannot wrap over the horizon.
+function mapNavigator(c, tr, px, wx, wy, angle, tile) {
+  // Lower the player and the road together, keeping the far end at the same horizon.
+  const ca = cos(angle), sa = sin(angle);
+  const base = mapRotates() ? min(.89, 1 - (mapPrefs.marker ? 12 : 10) / c.canvas.clientWidth) : .68;
+  const project = (x,y) => {
+    const dx = x-wx, dy = y-wy, across = ca*dx + sa*dy, ahead = ca*dy - sa*dx;
+    const k = px / max(45, 98 + .52*ahead);
+    return [px*.5 + across*k, px*base - navTilt*ahead*k];
+  };
+  c.resetTransform(); c.clearRect(0,0,px,px);
+  const style = mapPrefs.style, rim = new Path2D(), road = new Path2D(), centre = new Path2D();
+  const guide = new Path2D(), finish = new Path2D(), nearby = new Path2D();
+  const origin = tile >= 0 ? trackDist(tr,tile,wx,wy) : 0;
+  const point = (i,w,d=0) => project(tr.px[i]-tr.my[i]*w+tr.mx[i]*d, tr.py[i]+tr.mx[i]*w+tr.my[i]*d);
+  // Shared cross sections keep the ribbon continuous through changes in width.
+  const strip = (path,i,j,a,b) => {
+    path.moveTo(...point(i,a)); path.lineTo(...point(i,-a));
+    path.lineTo(...point(j,-b)); path.lineTo(...point(j,b)); path.closePath();
+  };
+  for (let i=0; i<tr.n; i++) {
+    const dx=tr.px[i]-wx, dy=tr.py[i]-wy, ahead=ca*dy-sa*dx;
+    if (ahead < -85 || ahead > 500 || abs(ca*dx+sa*dy) > 85+.4*ahead) continue;
+    const j=(i+1)%tr.n, a=clamp(tr.w[i],7,12), b=clamp(tr.w[j],7,12);
+    // Keep a crossing or a return leg visible beneath the current route.
+    const along = (tr.sd[i] - origin + tr.len) % tr.len;
+    if (style !== 2 && tile >= 0 && along > 380 && along < tr.len-125) {
+      strip(nearby,i,j,a,b);
+      continue;
+    }
+    strip(rim,i,j,a+2,b+2);
+    strip(road,i,j,a,b);
+    if (style === 1) strip(centre,i,j,a*.67,b*.67);
+    if (i===0) strip(finish,i,j,a+3,b+3);
+    const mark = (floor(tr.sd[i]/24)+1)*24 - tr.sd[i];
+    if (style === 2 && mark <= tr.dl[i]) {
+      // Project the whole chevron, including its thickness, into the road plane.
+      guide.moveTo(...point(i,5,mark-5)); guide.lineTo(...point(i,0,mark+1)); guide.lineTo(...point(i,-5,mark-5));
+      guide.lineTo(...point(i,-5,mark-1)); guide.lineTo(...point(i,0,mark+5)); guide.lineTo(...point(i,5,mark-1));
+      guide.closePath();
+    }
+  }
+  c.fillStyle='#8996ae99'; c.fill(nearby);
+  c.fillStyle='#101324'; c.fill(rim);
+  c.fillStyle=style===2 ? '#104844' : style===1 ? '#55f5ff' : '#ffe2c2'; c.fill(road);
+  if (style===1) { c.fillStyle='#20346d'; c.fill(centre); }
+  if (style===2) { c.fillStyle='#a4ff75'; c.fill(guide); }
+  c.fillStyle='#ff7b2e'; c.fill(finish);
+  return project;
+}
+function mapFade(c,px) {
+  c.save(); c.globalCompositeOperation='destination-in';
+  for (const vertical of [true,false]) {
+    const fade=c.createLinearGradient(0,0,vertical ? 0 : px,vertical ? px : 0);
+    // Hide the far clipping plane above the last visible stretch.
+    const horizon = vertical ? mapHorizon() : 0;
+    fade.addColorStop(horizon,'transparent'); fade.addColorStop(horizon + (vertical ? .1 : .09),'black');
+    fade.addColorStop(.91,'black'); fade.addColorStop(1,'transparent');
+    c.fillStyle=fade; c.fillRect(0,0,px,px);
+  }
+  c.restore();
 }
 // Nicks of the other people over their cars, after the scene is drawn.
 function hudNames(race, me, cars) {
@@ -62,20 +212,25 @@ function hudFrame(race, me, cars) {
   const cnt = race.tick < RACE_COUNT ? 3 - floor(race.tick / SIM_HZ) : race.tick < RACE_COUNT + SIM_HZ ? 0 : -1;
   if (cnt !== hudCount) { hudCount = cnt; const e = $('hc'); e.classList.remove('on'); if (cnt >= 0) { e.textContent = cnt ? cnt : 'GO'; void e.offsetWidth; e.classList.add('on'); } }
   // Draw the player last, even when the network slot is not zero.
-  const cv = $('hm'), tr = race.track, width = cv.clientWidth, px = width * min(devicePixelRatio || 1, 2) | 0;
+  if (mapPrefs.transparency === 100) return;
+  const cv = $('hm'), tr = race.track;
+  const width = cv.clientWidth, px = width * min(devicePixelRatio || 1, 2) | 0;
   if (!px) return;
   if (cv.width !== px || hudMapTr !== tr) {
-    cv.width = cv.height = px; hudMapTr = tr; hudMapF = mapFit(tr, px); hudMapA = null; hudMapZ = 1;
-    for (let i = 0; i < tr.n; i++) hudMapZ = min(hudMapZ, px * 0.43 / hypot(hudMapF.x + tr.px[i] * hudMapF.k - px / 2, hudMapF.y - tr.py[i] * hudMapF.k - px / 2));
+    cv.width = cv.height = px; hudMapTr = tr; hudMapF = mapFit(tr, px); hudMapA = null; hudMapZ = mapZoom(tr, hudMapF, px, width);
   }
   // the map turns to keep the road under the car heading up
   const now = performance.now(), t = cars[o + C_TILE] < 0 ? cars[o + C_HINT] : cars[o + C_TILE]; let yaw = hudMapA ?? 0;
   if (t >= 0) { const j = (t + 1) % tr.n, part = clamp(trackCoord(tr, t, cars[o + C_PX], cars[o + C_PY]), 0, 1); yaw = atan2(mix(tr.dy[t], tr.dy[j], part), mix(tr.dx[t], tr.dx[j], part)); }
   if (hudMapA === null) hudMapA = yaw; else { const turn = yaw - hudMapA; hudMapA += atan2(sin(turn), cos(turn)) * (1 - exp(-min(now - hudMapT, 100) * .0025)); }
   hudMapT = now;
-  const c = cv.getContext('2d'), hudMapK = hudMapF.k, hudMapX = hudMapF.x, hudMapY = hudMapF.y, half = px / 2, ca = sin(hudMapA) * hudMapZ, sa = -cos(hudMapA) * hudMapZ;
-  const at = (wx, wy) => { const dx = hudMapX + wx * hudMapK - half, dy = hudMapY - wy * hudMapK - half; return [half + dx * ca - dy * sa, half + dx * sa + dy * ca]; };
-  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, px, px); c.setTransform(ca, sa, -sa, ca, half - half * ca + half * sa, half - half * sa - half * ca); mapRoad(c, tr, hudMapF, px); c.setTransform(1, 0, 0, 1, 0, 0);
+  const angle = mapRotates() ? hudMapA - PI / 2 : 0, zoom = hudMapZ;
+  const c = cv.getContext('2d'), hudMapK = hudMapF.k, hudMapX = hudMapF.x, hudMapY = hudMapF.y, half = px / 2, ca = cos(angle) * zoom, sa = sin(angle) * zoom;
+  const at = mapPrefs.view ? mapNavigator(c,tr,px,cars[o+C_PX],cars[o+C_PY],angle,t) :
+    (wx, wy) => { const dx = hudMapX + wx * hudMapK - half, dy = hudMapY - wy * hudMapK - half; return [half + dx * ca - dy * sa, half + dx * sa + dy * ca]; };
+  if (!mapPrefs.view) {
+    c.resetTransform(); c.clearRect(0, 0, px, px); c.setTransform(ca, sa, -sa, ca, half - half * ca + half * sa, half - half * sa - half * ca); mapRoad(c, tr, hudMapF, px, mapPrefs.style); c.resetTransform();
+  }
   // mines on the road
   c.fillStyle = '#ff3b1f'; for (let m = 0; m < MINE_MAX; m++) if (race.mines[m * MINE_N + M_T] > 0) { const [mx, my] = at(race.mines[m * MINE_N + M_X], race.mines[m * MINE_N + M_X + 1]); c.fillRect(mx - px * 0.012, my - px * 0.012, px * 0.024, px * 0.024); }
   for (let i = race.n - 1; i >= 0; i--) {
@@ -85,15 +240,12 @@ function hudFrame(race, me, cars) {
     c.fillStyle = `rgb(${p.map((x) => round(sqrt(x) * 255)).join()})`; c.fill();
     c.lineWidth = px * .012; c.strokeStyle = '#fff'; c.stroke();
   }
-  // Keep the entire number visible at the edge, including on the smaller touch map.
-  const scale = px / width, radius = clamp(px * .076, 9 * scale, 18 * scale), pad = radius + 2 * scale;
-  const [ox, oy] = at(cars[o + C_PX], cars[o + C_PY]), x = clamp(ox, pad, px - pad), y = clamp(oy, pad, px - pad);
-  c.beginPath(); c.arc(x, y, radius, 0, TAU);
-  c.fillStyle = '#ffda46'; c.fill();
-  c.strokeStyle = '#171322'; c.lineWidth = 2 * scale; c.stroke();
-  c.fillStyle = '#171322'; c.font = `900 ${round(radius * 1.48)}px Rubik, sans-serif`;
-  c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  c.fillText(String(race.place[me] + 1), x, y + radius * .53, radius * 1.52);
+  // The cursor follows the car independently of the course, even when facing backwards.
+  const qx = cars[o+C_QX], qy = cars[o+C_QY], qz = cars[o+C_QZ], qw = cars[o+C_QW];
+  const heading = atan2(2*(qx*qy+qw*qz), 1-2*(qy*qy+qz*qz));
+  const [ox,oy] = at(cars[o+C_PX], cars[o+C_PY]);
+  if (mapPrefs.view) mapFade(c,px);
+  mapPlayer(c, px, px / width, ox, oy, angle - heading, race.place[me] + 1);
 }
 // statistics line: frame rate, worst and late frames, GPU time, render size
 let statN = 0, statT = 0, statMax = 0, statMin = 1e9, statPer = 1e9, statLate = 0, statTot = 0;

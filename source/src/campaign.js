@@ -450,10 +450,6 @@ const singleFrom = (L) => carFrom >= 0 ? carFrom % L.length : min(max(0, L.index
 let mainSee = ''; // main menu, right side: '', credits or install
 const CREDITS = [
   ['rrr3d', 'Car physics, computer drivers, weapons and track rules, ported from C++', 'https://github.com/q4a/rrr3d'],
-  ['VoxCPM', 'Voices', 'https://github.com/OpenBMB/VoxCPM'],
-  ['ACE-Music V1 Flash', 'Music', 'https://github.com/ACE-Music/ACE-Music-V1-Flash'],
-  ['Nano Banana 3', 'Landscapes'],
-  ['Fable 5.2 and GPT-6.3 Astra', 'Code'],
 ];
 const trackFields = { len: ['Lap length', 'Shorter', 'Longer'], wid: ['Road width', 'Narrower', 'Wider'] };
 const trackOffsets = {};
@@ -516,7 +512,7 @@ function compareTracks() {
     box.style.opacity = '1';
   }, 180);
 }
-const OPT_TABS = { game: 'Game', detail: 'Graphics', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
+const OPT_TABS = { game: 'Game', minimap: 'Minimap', detail: 'Graphics', sound: 'Sound', tracks: 'Tracks', bots: 'Bot tuning', keys: 'Controls' };
 const optTabs = (st) => Object.entries(OPT_TABS).map(([id, t]) => cBtn('otab:' + id, t, id === optTab ? 'on' : '', false, st)).join('');
 let gfxBusy = false, gfxNotice = '', fpsPick = null, fpsPickOwn = false;
 // The frame rate waits for Apply. A new preset brings its rate, unless the player chose one after it.
@@ -552,7 +548,42 @@ function gamePanel() {
       `<label><span>${title}</span><input type=range aria-label="${title}" min="${CAM_LIMITS[k][0]}" max="${CAM_LIMITS[k][1]}" step="${k === 'topTilt' ? 1 : 5}" value="${camSet[k]}" data-cam="${k}"><output>${camValue(k)}</output></label>`).join('') +
     `<div class=k>Rival armour bars</div><div class=r style="gap:6px">${cBtn('foes:1', 'On', optFoes ? 'on' : '', false, big)}${cBtn('foes:0', 'Off', optFoes ? '' : 'on', false, big)}</div></div>`;
 }
+function minimapPanel() {
+  const row = (key, title, selected = mapPrefs[key] ?? 0) =>
+    `<div class=k>${title}</div><div class=r style="gap:6px">` +
+    mapOptions[key].map((label, i) => cBtn('minimap:' + key + ':' + i, label, selected === i ? 'on' : '', false,
+      'flex:1;font-size:22px;min-height:44px;padding-inline:8px')).join('') + '</div>';
+  return '<div class="p r" style="gap:28px;align-items:center;padding:20px">' +
+    '<div class="col camTune" style="flex:1;gap:8px">' +
+    Object.entries(mapSliders).map(([key,[title,lo,hi]]) =>
+      `<label style="grid-template-columns:140px 1fr 62px"><span class=k>${title}</span><input id="map${title}" data-map-slider="${key}" type=range aria-label="Minimap ${key}" min="${lo}" max="${hi}" step=5 value="${mapPrefs[key]}" aria-valuetext="${mapPrefs[key]}%"><output>${mapPrefs[key]}%</output></label>`).join('') +
+    row('view','View') +
+    row('corner','Position',mapCorner()) + row('rotate','Rotation',+mapRotates()) +
+    row('style','Map style') + row('marker','Player marker') + '</div>' +
+    '<div class=col style="width:300px;align-items:center"><div class=k>Preview</div>' +
+    '<div style="display:grid;place-items:center;height:300px"><canvas id=mapPreview width=600 height=600></canvas></div>' +
+    '<div class=d style="text-align:center">Guide arrows show the race direction. The cursor points where your car faces.</div></div></div>';
+}
+function minimapPreview(cv) {
+  cv.style.width = cv.style.height = 2 * mapPrefs.size + 'px';
+  const tr = track || trackOf(1), px = cv.width, half = px / 2, c = cv.getContext('2d'), f = mapFit(tr,px);
+  c.resetTransform(); c.clearRect(0,0,px,px);
+  const i = floor(tr.n * .21), heading = atan2(tr.dy[i], tr.dx[i]);
+  const angle = mapRotates() ? heading - PI / 2 : 0, z = mapZoom(tr,f,px,cv.clientWidth);
+  if (mapPrefs.view) {
+    const at = mapNavigator(c,tr,px,tr.px[i],tr.py[i],angle,i);
+    mapFade(c,px);
+    mapPlayer(c,px,px/cv.clientWidth,...at(tr.px[i],tr.py[i]),angle-heading,1);
+    return;
+  }
+  c.translate(half,half); c.rotate(angle); c.scale(z,z); c.translate(-half,-half);
+  mapRoad(c,tr,f,px,mapPrefs.style);
+  const pos = c.getTransform().transformPoint({x:f.x + tr.px[i]*f.k, y:f.y - tr.py[i]*f.k});
+  c.resetTransform();
+  mapPlayer(c,px,px/cv.clientWidth,pos.x,pos.y,angle-heading,1);
+}
 function optBody() {
+  if (optTab === 'minimap') return minimapPanel();
   const V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
   const box = (inner) => '<div class="p col" style="width:520px;gap:12px">' + inner + '</div>';
   return optTab === 'game' ? gamePanel() : optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
@@ -663,6 +694,7 @@ function campDraw() {
   $('cg').innerHTML = h;
   if (caret) { const field = $('mpn'); if (field && !field.disabled) { field.focus(); field.setSelectionRange(caret[0], caret[1]); } }
   if (optTab === 'tracks' && $('trackCompare')) compareTracks();
+  if ($('mapPreview')) minimapPreview($('mapPreview'));
   if (s === 'single' || s === 'pl' || s === 'mpmake' || s === 'mproom' || s === 'mplist') mountPlanets($('cg'));
   if (s === 'single') $('sct').appendChild(tp);
 }
@@ -696,6 +728,7 @@ async function campAct(a) {
   if (k === 'reload') { location.replace(location.pathname + (QS.has('app') ? '?app&fresh' : '?fresh')); return; }
   if (k === 'opt') { optFrom = campScr === 'single' || campScr === 'main' ? campScr : 'pause'; campShow('opt'); return; }
   if (k === 'camv') { optCam = +v; keep('scrapCam', optCam); campDraw(); return; }
+  if (k === 'minimap') { mapPrefs[v] = +w; keep('scrapMap.' + v, w); mapPosition(); hudMapTr = null; campDraw(); return; }
   if (k === 'foes') { optFoes = v === '1'; keep('scrapFoes', v); campDraw(); return; }
   if (k === 'resetCam') { for (const f in camFields) if (camFields[f][1] === optCam) camSet[f] = CAM_DEFAULT[f]; keep('scrapCamSet', JSON.stringify(camSet)); campDraw(); return; }
   if (k === 'optback') { campShow(campScr !== 'mpopt' ? optFrom : mpBack === 'mproom' && !mpRoom ? 'mp' : mpBack); return; }
@@ -788,6 +821,16 @@ async function campAct(a) {
 }
 $('cg').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled && b.dataset.a) campAct(b.dataset.a); });
 $('cg').addEventListener('input', (e) => {
+  const slider = e.target.dataset.mapSlider;
+  if (Object.hasOwn(mapSliders, slider)) {
+    mapPrefs[slider] = e.target.valueAsNumber;
+    keep('scrapMap.' + slider, mapPrefs[slider]);
+    e.target.setAttribute('aria-valuetext', mapPrefs[slider] + '%');
+    e.target.closest('label').querySelector('output').value = mapPrefs[slider] + '%';
+    mapAppearance();
+    if (slider === 'size') minimapPreview($('mapPreview'));
+    return;
+  }
   const setting = e.target.dataset.gfx;
   if (setting) {
     gfxPick[setting] = e.target.valueAsNumber;
