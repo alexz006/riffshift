@@ -153,17 +153,20 @@ async function trailerOpen(){
     ${cBtn('back','Menu','',false,'position:absolute;bottom:24px;right:36px;transition:opacity .25s')}`;
   const card=stage.firstElementChild, [caption,title]=card.children, [play,back]=stage.querySelectorAll('button');
   let active=true, running=false, time=0, reel=-1, last=null, event=0, reveal=0;
+  let building=null, motion=null;
   const films=[], camera={yaw:0};
   function close(){
     if(!active)return;
     active=running=false; trailerFrame=null; controls.abort();
+    building?.return(); motion?.cancel();
     musicStop(); audioCarStop(); skyRound=sky; sceneTrack(track); camSnap=true;
     campShow('main');
   }
+  const titlePose=u=>'skewX(-11deg) scale('+(.96+.09*u+.23*(1-min(1,u*7))**3)+')';
   function slate(text,sub,u){
     card.style.display='grid';
     title.textContent=text;caption.textContent=sub;
-    title.style.transform='skewX(-11deg) scale('+(.96+.09*u+.23*(1-min(1,u*7))**3)+')';
+    title.style.transform=titlePose(u);
     title.style.fontSize=text.length>10?'132px':'176px';
   }
   function render(dt){
@@ -181,15 +184,32 @@ async function trailerOpen(){
     const {shots,start,title:text}=TRAILER_REELS[index], film=films[index], r=film.race;
     if(index!==reel){
       reel=index; last=null; event=0; audioCarStop();
-      if(index){ audioBoom(.9); skyRound=film.clip.division; sceneTrack(r.track); }
+      if(index){
+        // Paint the card before any mesh work. Keep its zoom on the compositor.
+        const duration=shots[0][0]-start;
+        slate(text,PLANETS[r.track.planet].name.toUpperCase(),0);
+        const frames=Array.from({length:9},(_,i)=>({offset:i/56,transform:titlePose(i/56)}));
+        frames.push({offset:1,transform:titlePose(1)});
+        motion=title.animate(frames,{duration:1000*duration,fill:'forwards'});
+        motion.currentTime=1000*(time-start);
+        skyRound=film.clip.division;
+        building=sceneParts(r.track);
+        return;
+      }
+    }
+    if(building){
+      // Step through road, walls and terrain under the card. Finish in time
+      // for the first shot even if the frame rate is unusually low.
+      while(!building.next().done) if(time<shots[0][0])return;
+      building=null;
+    }
+    if(time<shots[0][0])return;
+    if(!last){
       // Decode the next backdrop while the current race is on screen.
       const next=films[index+1];
       if(next) panoSet(next.clip.planet,next.clip.division);
     }
-    if(time<shots[0][0]){
-      slate(text,PLANETS[r.track.planet].name.toUpperCase(),(time-start)/(shots[0][0]-start));
-      return;
-    }
+    motion?.cancel(); motion=null;
     card.style.display='none';
     const j=shots.findLastIndex(s=>s[0]<=time), shot=shots[j];
     const [begin,offset,rate,slot,view,projectile]=shot, cut=last!==shot;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as S from '../../server/sim.mjs';
 
-for (const [planet, division] of [[3,0], [3,1], [4,1]]) {
+for (const [planet, division] of [[0,1], [3,0], [3,1], [4,1]]) {
   const track = S.trackMake(1831773036, planet, division);
   const a = track.items.findIndex((kind,j) => j % S.ITEM_N === 0 && kind === S.IT_SLOW);
   assert(a >= 0);

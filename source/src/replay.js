@@ -399,7 +399,7 @@ function replayShow(clips, who) {
         try {
           const rest = (ms) => new Promise((ok) => setTimeout(ok, ms));
           await rest(50); if (my !== id) return false;
-          const p = replayPlayer(clip); skyRound = clip.division;
+          const p = replayPlayer(clip); skyRound = -1;
           for (const _ of sceneParts(clip.track)) { await rest(30); if (my !== id) return false; }
           for (const d of p.race.desc) if (!carKit[d.type]) { kitOf(d.type); await rest(30); if (my !== id) return false; }
           p.frame(0, true);

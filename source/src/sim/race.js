@@ -52,8 +52,8 @@ function rewardLaps(race) {
 }
 const OIL_TURNS = 1, OIL_TIME = 1.2, SLOW_V = 20 / 3.6 /* heap exit speed (Proj::LushaContact) */, PICK_R = 0.8, FIX_PART = 0.4, AMMO_MORE = 2;
 
-// Only snow and desert drifts use the item byte as cumulative wear.
-const loosePlanet = tr => PLANETS[tr.planet]?.key === 'brine' || PLANETS[tr.planet]?.key === 'ochre';
+// Snow and sand drifts use the item byte as cumulative wear.
+const loosePlanet = tr => PLANETS[tr.planet]?.key === 'brine' || PLANETS[tr.planet]?.key === 'ochre' || PLANETS[tr.planet]?.key === 'cinder';
 const itemGone = (tr, kind, value) => kind === IT_SLOW && loosePlanet(tr) ? value === 255 : value > 0;
 const heapScale = wear => wear === 255 ? 0 : 1 - .7 * wear / 255;
 

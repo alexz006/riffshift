@@ -37,9 +37,9 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyC' && (e.ctrlKey || e.me
 async function raceNew(seed, isDemo) {
   me = 0; $('fa').textContent = 'Race again';
   // show a "building" window before making a new planet or circuit
-  const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || sr !== skyRound || track !== tracks.get(tkey(seed, sr < 0 ? 1 : sr)), ld = $('ld'), shown = make && !body.classList.contains('l');
+  const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || skyRound !== -1 || track !== tracks.get(tkey(seed, sr < 0 ? 1 : sr)), ld = $('ld'), shown = make && !body.classList.contains('l');
   if (shown) { ld.className = 'on'; await new Promise((ok) => { const t = setTimeout(ok, 150); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); ok(); })); }); }
-  skyRound = sr;
+  skyRound = -1;
   try { if (make) { track = trackOf(seed, sr < 0 ? 1 : sr); sceneTrack(track); } } finally { if (shown) ld.className = ''; }
   const cr = campOn && !isDemo ? campRace() : null; // campaign race: its own cars, parts, charges
   const nb = cr ? 0 : clamp(optBots, 0, 7), desc = [{ type: optCar, driver: optDriver }], bots = [0], grid = [nb], paint = [optPaint];
@@ -329,7 +329,7 @@ const setSeeds = (base) => [0, 1, 2, 3].map((k) => k ? (Math.imul((base ^ Math.i
 if (!setSeeds(optSet).includes(optSeed)) optSet = optSeed;
 async function setShow() {
   const seeds = setSeeds(optSet), box = $('tp');
-  while (box.children.length < 4) { const c = document.createElement('canvas'); c.onclick = async () => { const s = +c.dataset.seed; if (s === raceSeed || !tracks.has(tkey(s))) return; optSeed = s; keep('scrapSeed', s); await raceNew(s, true); optMark(); }; box.appendChild(c); }
+  while (box.children.length < 4) { const c = document.createElement('canvas'); c.onclick = async () => { const s = +c.dataset.seed; if (s === raceSeed || !c.width) return; optSeed = s; keep('scrapSeed', s); await raceNew(s, true); optMark(); }; box.appendChild(c); }
   for (let k = 0; k < 4; k++) { const c = box.children[k]; c.dataset.seed = seeds[k]; c.title = 'Circuit ' + (k + 1); c.width = c.height = 0; }
   optMark();
   // current one now, the rest one per frame
