@@ -23,15 +23,14 @@ const TRAILER_REELS = [
     [40.2,6.35,.35,0,'jump'], [42.2,7.05,1,0,'front'], [43.5,9.3,1,5,'chase']
   ]},
   { planet:5, start:45, title:'FINAL LAP', shots:[
-    [46,1,1,4,'rocket'], [47,3.3,1,1,'mine'], [48.2,6.15,1,4,'wide'],
-    [49.6,11.15,1,0,'blast'], [51,19.65,1,1,'side'], [52.3,33.65,1,0,'sweep'],
-    [53.8,42.35,1,3,'rush'], [54.8,43.35,1,3,'finish']
+    [46,.94,1,3,'front'], [46.95,13.93,1,5,'rocket',4],
+    [48.55,20.36,1,0,'blast'], [49.9,22.64,1,4,'caldera'],
+    [51.6,32.7,1,5,'duel'], [53.2,47.02,1,3,'rush'], [54.85,48.67,1,3,'finish']
   ]}
 ];
 function trailerRace(p) {
-  const track=trackMake(901+p,p,p&1,{trailer:true}), types=CAR_TYPES.map((_,i)=>i).filter(i=>carOn(i,p));
-  // Preserve the Infernox jump and finish timings in the scripted footage.
-  if (p===5) track.trailerWallHeight=TRACK_WALL;
+  const track=p===5 ? trackMake(803570359,5,1) : trackMake(901+p,p,p&1,{trailer:true});
+  const types=CAR_TYPES.map((_,i)=>i).filter(i=>carOn(i,p));
   const desc=Array.from({length:6},(_,i)=>({type:types[(i+p)%types.length],driver:i?i+3:0}));
   const r=raceMake({track,cars:6,laps:1,seed:77+p,level:2,desc,bots:[0,1,1,1,1,1],grid:[5,0,1,2,3,4],money:true});
   r.paint=Uint8Array.of(0,1,2,3,4,5);
@@ -97,6 +96,23 @@ function trailerCamera(r,slot,view,u,dt,cut,state,projectile=0){
     }
     case 'rocket': {
       const q=projectile*SHOT_N, S=r.shots, tx=S[q+S_X],ty=S[q+S_X+1],tz=S[q+S_X+2];
+      if(tr.planet===5){
+        // This shot hits at age 121. Ease along the flight axis over the
+        // final 12 ticks, keeping lateral offset fixed through the flash.
+        if(cut){
+          state.bearing=atan2(S[q+S_V+1],S[q+S_V]);
+          state.travel=hypot(S[q+S_V],S[q+S_V+1])/SIM_HZ;
+        }
+        const age=S[q+S_T];
+        if(age>0 || !state.hit){
+          const a=state.bearing, brake=age>0 ? clamp((age-109)/12,0,1) : 1;
+          const back=5+6*state.travel*brake*brake;
+          state.rocket={ex:tx-back*cos(a)+1.6*sin(a),ey:ty-back*sin(a)-1.6*cos(a),
+            ez:tz+1.3,tx,ty,tz,fov:.95};
+          state.hit=age<0;
+        }
+        return state.rocket;
+      }
       // Follow the projectile itself, then hold the impact through the flash.
       if(cut || S[q+S_T]>0){
         const a=atan2(S[q+S_V+1],S[q+S_V]);
@@ -117,6 +133,8 @@ function trailerCamera(r,slot,view,u,dt,cut,state,projectile=0){
       else if(tr.planet===3){forward=5-9*u;side=12;h=6-3*u;}
       else {forward=-10-6*u;side=5;h=3+3*u;}
       lead=0;fov=.9;break;
+    case 'caldera': forward=-15+6*u;side=-11+6*u;h=18-11*u;lead=1;fov=.89;break;
+    case 'duel': forward=-3-6*u;side=15;h=6-2*sin(PI*u);lead=3;fov=.88;break;
     case 'wide': forward=-27+14*u;side=21-12*u;h=25-16*u;lead=6;fov=.93;break;
     case 'front': forward=13-5*u;side=5-7*u;h=3.4-1.6*u;lead=-1;fov=.76;break;
     case 'side': forward=5-11*u;side=-10;h=2+2*u;lead=0;fov=.76;break;
@@ -129,8 +147,8 @@ function trailerCamera(r,slot,view,u,dt,cut,state,projectile=0){
     case 'rush': forward=-6;side=1.6-3*u;h=1.35;lead=3;fov=1.03+.23*u;break;
     case 'finish': {
       const dx=tr.dx[0],dy=tr.dy[0];
-      return {ex:tr.px[0]+12*dx-7*dy,ey:tr.py[0]+12*dy+7*dx,ez:tr.pz[0]+3,
-        tx:tr.px[0],ty:tr.py[0],tz:tr.pz[0]+1,fov:.85};
+      return {ex:tr.px[0]+15*dx+6*dy,ey:tr.py[0]+15*dy-6*dx,ez:tr.pz[0]+1.6,
+        tx:tr.px[0],ty:tr.py[0],tz:tr.pz[0]+1,fov:.74};
     }
     default: forward=-9;side=-2+3*u;h=4;lead=4;fov=.95;
   }

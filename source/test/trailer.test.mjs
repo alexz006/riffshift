@@ -15,8 +15,8 @@ for (const [index,reel] of TRAILER_REELS.entries()) {
   let last = 0;
   for (const [j,[begin,offset,rate,slot,view,projectile=0]] of reel.shots.entries()) {
     const end = reel.shots[j+1]?.[0] ?? TRAILER_REELS[index+1]?.start ?? 56;
-    let gap = false, boom = false, wreck = false, laid = false;
-    const target = view==='rocket' ? {1:0,2:1,5:2}[reel.planet]*S.CAR_N : 0;
+    let gap = false, boom = false, wreck = false, laid = false, together = false;
+    const target = view==='rocket' ? {1:0,2:1,5:0}[reel.planet]*S.CAR_N : 0;
     if (rate !== 1) {
       assert.equal(view,'jump');
       assert(rate > 0 && rate < 1);
@@ -31,6 +31,12 @@ for (const [index,reel] of TRAILER_REELS.entries()) {
       const eye = trailerCamera(r,slot,view,frame/30/(end-begin),1/30,!frame,camera,projectile);
       assert(Object.values(eye).every(Number.isFinite));
       const o = slot*S.CAR_N;
+      if (view==='duel') {
+        const rival=S.CAR_N;
+        const flying = a => !(r.cars[a+S.C_FLAGS]&1) && (r.track.gap[r.cars[a+S.C_TILE]]&4);
+        together ||= !!(flying(o) && flying(rival) &&
+          Math.hypot(r.cars[o]-r.cars[rival],r.cars[o+1]-r.cars[rival+1])<9);
+      }
       if (view==='finish' && !frame) assert(r.cars[o+S.C_FIN]<0,'finish starts before crossing');
       if (view==='mine') {
         for(let q=0;q<r.mines.length;q+=S.MINE_N)
@@ -57,6 +63,7 @@ for (const [index,reel] of TRAILER_REELS.entries()) {
       }
     }
     if (view==='jump') assert(gap,'the jump crosses a gap in the road');
+    if (view==='duel') assert(together,'both cars jump the lava side by side');
     if (view==='mine') assert(laid,'the featured car drops a mine');
     if (view==='blast') assert(wreck,'the featured car explodes');
     if (view==='rocket'||view==='trap') assert(boom);
