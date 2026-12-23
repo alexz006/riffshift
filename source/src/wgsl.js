@@ -444,57 +444,86 @@ fn basaltGrain(p: vec3f) -> vec4f {
       grit += keep*(n3(i.wp*scale+joint*1.6)-.5);
       scale *= 2.67;
     }
-    let rock = mix(vec3f(.013,.008,.01),vec3f(.097,.029,.015),mass);
-    var slope = vec3f(0.);
-    var shards = 0.;
-    var freq = .46;
-    let fracture = n3(i.wp*.42+vec3f(mass,joint,mass-joint));
-    let warp = vec3f(mass,fracture,mass-fracture)*.68;
-    for (var k = 0; k < 2+basinDetail; k++) {
-      let weight = 1.-smoothstep(.09,.43,span*freq);
-      if (weight <= 0.) { break; }
-      let grain = basaltGrain(i.wp*freq+warp+f32(k)*13.7);
-      let e = grain.x;
-      let ridge = sqrt(e*e+.002);
-      shards += weight*(ridge-.14);
-      slope += weight*grain.yzw*(e/ridge);
-      freq *= 2.37;
-    }
-    let relief = 1.-smoothstep(.22,1.35,span);
-    let split = (1.-smoothstep(.01,.1,abs(fracture+.21*shards-.48)))*relief;
-    var alb = rock*clamp(.8+.34*fracture-.32*split+relief*(.44*grit+shards),.17,1.86);
-    if (i.stone == 2u) {
-      // Broken bedding and long vertical joints in the dark plateau walls.
-      let bed = n3(i.wp*vec3f(.13,.13,1.23)+mass+.12*grit);
-      let seam = abs(joint-.49+.046*grit);
-      let crack = 1.-smoothstep(.012,.065+span*.14,seam);
-      let ledge = 1.-smoothstep(.025,.092,abs(bed-.47));
-      let wall = (1.-smoothstep(.45,.94,n.z))*(1.-smoothstep(.12,.85,span));
-      alb *= vec3f(.54,.43,.49)*clamp(1.+wall*(.66*(bed-.5)-.63*crack-.38*ledge),.22,1.4);
-      n = normalize(n+wall*(.28*(bed-.5)*vec3f(0.,0.,1.)+.12*slope));
-    }
-    n = normalize(n-.085*(slope-n*dot(n,slope))*relief);
-    var light = lit(alb,n,v,.79,.06,groundShadow(i.wp,n),1.);
-    if (i.stone == 2u) {
-      light *= vec3f(.64,.48,.42)*clamp(.84+shards*.64+.64*grit-.42*split,.28,1.62);
-    }
     let level = i.wp.z - (${INFERNOX_LAVA_Z});
     let pool = max(0.,-i.channel);
     let lava = max(smoothstep(.61,.97,i.channel+.085*grit)*(1.-smoothstep(.03,1.1,abs(level))),
       smoothstep(.76,.98,pool+.04*grit))*(1.-smoothstep(.12,.79,i.shore+.12*grit));
     let t = F.eye.w;
-    let heat = max(0.,i.shore*(1.+.32*(mass-.5)+.19*(fracture-.5)));
-    let bank = exp(-heat*.41)*(1.-smoothstep(7.,12.,heat));
-    let pulse = .91+.09*sin(t*1.52+mass*8.+joint*1.6);
-    let bounce = mix(vec3f(.31,.031,.004),vec3f(.74,.129,.009),exp(-heat*1.16));
-    var c = light + bounce*bank*pulse*(.46+.54*cliff)*clamp(.65+.65*fracture+.21*shards+.19*grit-.23*split,.3,1.42);
+    // Only the shoreline needs both materials. Skip basalt and shadow taps under opaque lava.
+    var c = vec3f(0.);
+    if (lava < 1.) {
+      let rock = mix(vec3f(.013,.008,.01),vec3f(.097,.029,.015),mass);
+      var slope = vec3f(0.);
+      var shards = 0.;
+      var freq = .46;
+      let fracture = n3(i.wp*.42+vec3f(mass,joint,mass-joint));
+      let warp = vec3f(mass,fracture,mass-fracture)*.68;
+      for (var k = 0; k < 2+basinDetail; k++) {
+        let weight = 1.-smoothstep(.09,.43,span*freq);
+        if (weight <= 0.) { break; }
+        let grain = basaltGrain(i.wp*freq+warp+f32(k)*13.7);
+        let e = grain.x;
+        let ridge = sqrt(e*e+.002);
+        shards += weight*(ridge-.14);
+        slope += weight*grain.yzw*(e/ridge);
+        freq *= 2.37;
+      }
+      let relief = 1.-smoothstep(.22,1.35,span);
+      let split = (1.-smoothstep(.01,.1,abs(fracture+.21*shards-.48)))*relief;
+      var alb = rock*clamp(.8+.34*fracture-.32*split+relief*(.44*grit+shards),.17,1.86);
+      if (i.stone == 2u) {
+        // Broken bedding and long vertical joints in the dark plateau walls.
+        let bed = n3(i.wp*vec3f(.13,.13,1.23)+mass+.12*grit);
+        let seam = abs(joint-.49+.046*grit);
+        let crack = 1.-smoothstep(.012,.065+span*.14,seam);
+        let ledge = 1.-smoothstep(.025,.092,abs(bed-.47));
+        let wall = (1.-smoothstep(.45,.94,n.z))*(1.-smoothstep(.12,.85,span));
+        alb *= vec3f(.54,.43,.49)*clamp(1.+wall*(.66*(bed-.5)-.63*crack-.38*ledge),.22,1.4);
+        n = normalize(n+wall*(.28*(bed-.5)*vec3f(0.,0.,1.)+.12*slope));
+      }
+      n = normalize(n-.085*(slope-n*dot(n,slope))*relief);
+      var light = lit(alb,n,v,.79,.06,groundShadow(i.wp,n),1.);
+      if (i.stone == 2u) {
+        light *= vec3f(.64,.48,.42)*clamp(.84+shards*.64+.64*grit-.42*split,.28,1.62);
+      }
+      let heat = max(0.,i.shore*(1.+.32*(mass-.5)+.19*(fracture-.5)));
+      c = light;
+      if (heat < 12.) {
+        let decay = exp(-heat*.41);
+        let bank = decay*(1.-smoothstep(7.,12.,heat));
+        var pulse = .91; // Mean brightness when the pulse is disabled on Low.
+        if (basinDetail > 0) { pulse = .91+.09*sin(t*1.52+mass*8.+joint*1.6); }
+        var edge = decay*decay*decay;
+        if (basinDetail == 2) { edge = exp(-heat*1.16); }
+        let bounce = mix(vec3f(.31,.031,.004),vec3f(.74,.129,.009),edge);
+        c += bounce*bank*pulse*(.46+.54*cliff)*clamp(.65+.65*fracture+.21*shards+.19*grit-.23*split,.3,1.42);
+      }
+    }
     if (lava > 0.) {
       // Slow shear and convection inside the fixed shoreline.
-      let eddy = p*.16+vec2f(-.083,.062)*t;
-      let drift = vec2f(vnoise(eddy),vnoise(eddy.yx+17.3))-.5;
+      var drift = vec2f(0.);
+      if (basinDetail > 0) {
+        let eddy = p*.16+vec2f(-.083,.062)*t;
+        drift.x = vnoise(eddy)-.5;
+        if (basinDetail == 2) { drift.y = vnoise(eddy.yx+17.3)-.5; }
+        else { drift.y = -drift.x*.6; }
+      }
       let flow = p*vec2f(.28,.39)+t*vec2f(.118,.054)+drift*1.28;
-      let currents = vnoise(flow*.36+mass*.72);
-      let crust = mix(.32+.38*currents,fbm(flow+mass*2.),1.-smoothstep(.26,1.45,span))+.15*grit;
+      let fade = smoothstep(.26,1.45,span);
+      var coarse = 0.;
+      if (fade > 0.) { coarse = .32+.38*vnoise(flow*.36+mass*.72); }
+      var fine = 0.;
+      if (fade < 1.) {
+        let q = flow+mass*2.;
+        if (basinDetail == 2) { fine = fbm(q); }
+        else {
+          // Replace omitted octaves with their mean to retain the heat balance.
+          let q2 = q*2.03+vec2f(17.1,9.2);
+          fine = .5*vnoise(q)+.25*vnoise(q2)+.09375;
+          if (basinDetail == 1) { fine += .125*(vnoise(q2*2.03+vec2f(17.1,9.2))-.5); }
+        }
+      }
+      let crust = mix(coarse,fine,1.-fade)+.15*grit;
       let molten = smoothstep(.34,.69,crust);
       let fire = mix(vec3f(.29,.012,.001),vec3f(3.9,.61,.025),molten)
         + vec3f(1.7,.86,.12)*smoothstep(.63,.91,crust);
@@ -1149,6 +1178,7 @@ fn roadOchre(i: VO) -> vec4f {
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(1., .48, .1) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2));
   return vec4f(haze(c, i.wp), 1.);
 }
+fn ashNeon(s: f32) -> vec3f { return mix(vec3f(.04, .55, 1.), vec3f(.55, .1, 1.), .5 + .5 * sin(s / F.trk.x * 18.85)); }
 fn roadAsh(i: VO) -> vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp);
   let hw = i.wm.x; let x = i.uvk.x * hw; let s = i.uvk.y; let len = F.trk.x;
@@ -1209,6 +1239,9 @@ fn roadAsh(i: VO) -> vec4f {
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .07 * fine * flat + vec3f(vnoise(p * 12.) - .5, vnoise(p * 12. + 13.) - .5, 0.) * .12 * (1. - flat) * fine);
   let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, 0., sh, 1.) + vec3f(.8, .42, 1.) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2));
+  /* neon line in the corner under the barrier */
+  let nd = hw - .07 - abs(x); let nw = max(.035, px * .75);
+  c += ashNeon(s) * ((1. - smoothstep(nw * .5, nw, abs(nd))) * min(1., .035 / nw) * 1.9 + exp(-max(nd, 0.) * 3.2) * .3) * (1. - i.wm.y);
   return vec4f(haze(c, i.wp), 1.);
 }
 /* Infernox: chamfered furnace tiles with cinders trapped in the expansion joints. */
@@ -1613,6 +1646,7 @@ fn wallOchre(i: VO) -> vec4f {
   }
   return vec4f(haze(c, i.wp), 1.);
 }
+fn ashNeon(s: f32) -> vec3f { return mix(vec3f(.04, .55, 1.), vec3f(.55, .1, 1.), .5 + .5 * sin(s / F.trk.x * 18.85)); }
 fn wallAsh(i: VO) -> vec4f {
   let s = i.uvk.y; let h = i.uvk.x; let tm = F.eye.w; let w = i.wp;
   let fw = max(length(fwidth(i.wp)), .002);
@@ -1659,6 +1693,8 @@ fn wallAsh(i: VO) -> vec4f {
   let sh = shadow(i.wp, n);
   let rough = mix(mix(.4, .24, max(cap, bone)), .9, und);
   var c = lit(alb, n, v, rough, 0., sh, mix(1., .35, max(gap, und)) * (1. - outer * .5)) + glowc;
+  let nd = h - .06; let nw = max(.035, fw * .75);
+  c += ashNeon(s) * ((1. - smoothstep(nw * .5, nw, abs(nd))) * min(1., .035 / nw) * 1.9 + exp(-max(nd, 0.) * 4.5) * .34) * inner * step(0., h);
   return vec4f(haze(c, i.wp), 1.);
 }
 /* Segmented clinker armour with a recessed molten core. */
@@ -1829,6 +1865,9 @@ fn deposit(p: vec2f, road: vec4f) -> f32 {
 
 // ---- smoke: soft billboard puffs, each lit by its nearest lamp
 const SMOKE_WGSL = FRAME_WGSL + /*wgsl*/`
+// Effects controls lake and lava vapour independently of the terrain mesh.
+const mistRange = ${[330,330,170][gfxActive.effects]}.;
+const mistFine = ${gfxActive.effects !== 2};
 /* scene depth for soft fade */
 @group(1) @binding(0) var dpT: DEPTH_T;
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) lamp: vec3f, @location(2) uv: vec2f, @location(3) sd: vec2f, @location(4) r: f32 };
@@ -1837,7 +1876,8 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   var p = p0; var wm = wm0; var grow = 1.;
   // Lake volumes carry minus their height, below the pier range [-2,-1].
   if (wm0.y < -2.) {
-    let pos = select(F.vp*vec4f(p0,1.),vec4f(2.,2.,2.,1.),distance(n,F.eye.xyz)>360.);
+    // Cull only after the centre-based fade reaches zero.
+    let pos = select(F.vp*vec4f(p0,1.),vec4f(2.,2.,2.,1.),distance(n,F.eye.xyz)>mistRange);
     return VO(pos,p0,n,uvk.xy,wm,uvk.z);
   }
   if (wm0.y > 1.5) {
@@ -1888,7 +1928,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
     let end = dist+min(0.,gap);
     if (end <= start) { discard; }
     let volcanic = F.sty.x == 6.;
-    let steps = select(${[9,7,5][gfxActive.effects]},${[13,10,8][gfxActive.effects]},volcanic);
+    let steps = select(${[9,5,4][gfxActive.effects]},${[13,7,5][gfxActive.effects]},volcanic);
     let stride = (end-start)/f32(steps);
     // At grazing angles a step can cross several fine noise cells.
     let fine = 1.-smoothstep(1.15,3.8,stride);
@@ -1899,20 +1939,26 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
       let h = (wp.z-i.lamp.z)/(-i.sd.y);
       let edge = max(0.,1.-dot(xy,xy));
       let envelope = edge*edge*(1.-smoothstep(.06,.98,h));
+      // Keep the sample positions fixed, but skip empty corners and the clear cap.
+      if (envelope == 0.) { continue; }
       let q = (wp-vec3f(.23,.075,.68)*t)*vec3f(.205,.205,.31);
       if (volcanic) {
         // Tilt both noise grids away from the horizontal and soften the
         // lower boundary where the ground falls away under the vapour.
         let u = (q-dot(q,vec3f(2./3.)))*.88;
-        let detail = n3(u.yzx*2.13+vec3f(.04*t,7.,0.));
+        var detail = .5;
+        if (mistFine && fine > 0.) { detail = n3(u.yzx*2.13+vec3f(.04*t,7.,0.)); }
         let billow = n3(u)+.36*mix(.5,detail,fine);
         density += envelope*smoothstep(0.,.19,h)*smoothstep(.52,1.02,billow-.12*h);
       } else {
-        let billow = n3(q)+.36*n3(q*2.13+vec3f(.04*t,7.,0.));
+        // Retain the mean contribution of the second noise layer on Low.
+        var detail = .5;
+        if (mistFine) { detail = n3(q*2.13+vec3f(.04*t,7.,0.)); }
+        let billow = n3(q)+.36*detail;
         density += envelope*smoothstep(.54,1.05,billow-.12*h);
       }
     }
-    let fade = 1.-smoothstep(75.,330.,distance(i.lamp,F.eye.xyz));
+    let fade = 1.-smoothstep(75.,mistRange,distance(i.lamp,F.eye.xyz));
     let extinction = mix(.038,.085,abs(ray.z));
     let tint = select(F.pdeep.rgb,vec3f(.94,.92,.89),volcanic);
     return vec4f(tint,fade*(1.-exp(-density*stride*extinction*select(1.,.51,volcanic))));
