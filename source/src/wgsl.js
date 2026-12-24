@@ -1989,6 +1989,19 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 }`;
 
 // ---- wind particles (ash, embers, snow) in a box wrapped around the camera
+const BAR_WGSL = /*wgsl*/`
+struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) a: vec4f };
+@vertex fn vs(@builtin(vertex_index) v: u32, @location(0) c: vec4f, @location(1) s: vec4f, @location(2) b: vec2f) -> V {
+  let q = vec2f(f32(v & 1u), f32(v >> 1u)) * 2. - 1.;
+  var o: V; o.p = vec4f(c.xy + q * s.xy, c.z, 1.); o.uv = q; o.a = vec4f(s.z, c.w, b); return o;
+}
+@fragment fn fs(i: V) -> @location(0) vec4f {
+  let pixel = fwidth(i.uv); let edge = vec2f(1.) - i.a.zw; let p = i.uv - pixel * .5; let q = i.uv + pixel * .5;
+  let span = clamp((min(q, edge) - max(p, -edge)) / pixel, vec2f(0.), vec2f(1.));
+  let fill = clamp((min(q.x, mix(-edge.x, edge.x, i.a.x)) - max(p.x, -edge.x)) / pixel.x, 0., 1.) * span.y;
+  let alpha = 1. - .31 * (span.x * span.y - fill);
+  return vec4f(mix(vec3f(.009, .007, .013), vec3f(1.25, .33, .14), fill / alpha), alpha * i.a.y);
+}`;
 const ASH_WGSL = FRAME_WGSL + /*wgsl*/`
 @group(1) @binding(0) var dpT: DEPTH_T;
 struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) k: vec3f, @location(2) dist: f32 };

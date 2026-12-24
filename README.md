@@ -4,7 +4,7 @@ RIFFSHIFT is a combat racing game. It operates in a browser with WebGPU.
 
 **Play: https://riffshift.wasd.fly**
 
-**Video: https://youtu.be/VcMUbjYrtwM**
+**Video: https://youtu.be/3V9nrB10BGI**
 
 ![RIFFSHIFT](og.webp)
 

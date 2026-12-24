@@ -708,13 +708,116 @@ function mHull2(m, st, s, g, c) {
   for (const r of [R[0], R[R.length - 1]]) { quad(r[0], r[1], r[2], r[4], mid); quad(r[2], r[3], r[4], r[4], mid); }
 }
 let CRAWLER_VAR = 3; // tracked car body: 0 plain, 1 armoured cabin, 2 plus plates and bar, 3 heaviest
+// Battle Tread rear shell, from the last hull section to the recessed lamp panel.
+function crawlerRearHull(m, g, paint, [x, joint]) {
+  const lerp = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
+  const blend = (a, b, t) => a.map((p, i) => lerp(p, b[i], t));
+  // Side outline [depth, height]. Keep the lower facets and the lip above the
+  // lamps straight, with short fillets where they meet the curved recess.
+  const profile = [[1.726, .339], [1.887, .413]];
+  const arc = (control, end, steps) => {
+    const start = profile.at(-1);
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      profile.push(lerp(lerp(start, control, t), lerp(control, end, t), t));
+    }
+  };
+  const toe = [1.897, .50174], slope = [1.738, .6251];
+  arc([1.897, .418], [1.897, .427], 3);
+  profile.push([toe[0], toe[1] - .011]);
+  arc(toe, lerp(toe, slope, .084), 3);
+  const bevel = profile.length - 1;
+  profile.push(slope);
+  arc([1.704, .6601], [1.704, .699], 8);
+  profile.push([1.704, .741]);
+  const shoulder = [1.704, .87643], lip = [1.938, 1.005];
+  arc(shoulder, lerp(shoulder, lip, .46), 14);
+  profile.push(lip);
+  const tip = profile.length - 1;
+  arc([1.945, 1.01], [1.945, 1.013], 3);
+  profile.push([1.945, 1.024], [1.945, 1.029]);
+
+  // Blend the flat centre into the outline across each half of the rear panel.
+  // Columns: half-width and profile weights at the top, lamps and bottom.
+  const panel = [[0, 0, 0, 0], [.265, 0, 0, 0], [.321, 0, .1, 0], [.333, .01, .3, 0],
+    [.34, .04, .44, 0], [.475, .96, 1, .25], [.482, .99, 1, .26], [.49, 1, 1, .27], [.595, 1, 1, .68]];
+  // Outer return: inset, lamp rim, top bevel, lower setback.
+  const rim = [[.061, 0, 0, 0], [.038, .003, .001, .003], [.026, .011, .003, .008],
+    [.02, .014, .005, .015], [.014, .011, .009, .022], [.005, .004, .017, .035], [0, -.002, .028, .045]];
+  const back = profile.map(([d, z]) => {
+    const top = sstep(.747, 1.029, z), bottom = 1 - sstep(.339, .418, z), low = 1 - sstep(.51, .701, z);
+    const width = .811 - .061 * bottom - .018 * (1 - sstep(.418, .7, z)) - .047 * clamp((z - .833) / .196, 0, 1) ** 3;
+    const centre = z - .094 * clamp((z - .793) / .236, 0, 1);
+    const row = panel.map(([y, cap, lamp, base]) =>
+      [mix(1.747 + .012 * bottom, d, mix(mix(lamp, base, low), cap, top)), y, mix(centre, z, cap)]);
+    for (const [inset, ridge, drop, cut] of rim)
+      row.push([d + ridge * (1 - bottom) * (1 - top) - cut * low, width - inset, z - drop * top]);
+    return row;
+  });
+  // Split the grid along the pressed edges so only the curved panels share normals.
+  const skin = (rows, nx, ny, nz) => {
+    for (const s of [-1, 1]) {
+      const points = rows.map(row => row.map(([d, y, z]) => [-d, s * y, g + z]));
+      mGrid(m, points, paint, 8, () => [nx, s * ny, nz], false);
+    }
+  };
+  for (const [a, b] of [[0, 3], [3, 6], [6, 8], [8, 11], [11, 15]]) {
+    const strip = back.map(row => row.slice(a, b + 1));
+    for (const [lo, hi] of [[0, 1], [1, bevel], [bevel, tip], [tip, back.length - 1]])
+      skin(strip.slice(lo, hi + 1), -1, 0, 0);
+  }
+  // The sides, deck and underside share the same four stations at the corners.
+  const edge = back.map(row => row.at(-1));
+  const side = profile.map(([, z], i) => {
+    const p = i < 2 ? joint[i + 1] : z <= .741 ? lerp(joint[2], joint[3], (z - .413) / .328)
+      : lerp(joint[3], joint[4], (z - .741) / .288);
+    return [-x, ...p];
+  });
+  const mid = side.map(([, y, z], i) => [1.493, mix(y, edge[i][1], .46) + .017, mix(z, edge[i][2], .54)]);
+  const outer = blend(mid, edge, .86);
+  for (const row of [mid, outer]) profile.forEach(([, z], i) => {
+    row[i][1] -= .011 * sstep(.68, .8, z) * (1 - sstep(.82, .93, z));
+  });
+  const wall = [side, mid, outer, edge];
+  skin(wall.map(row => row.slice(0, 2)), 0, 1, 0);
+  skin(wall.map(row => row.slice(1)), 0, 1, 0);
+  const cover = (first, inner, end, i) => {
+    inner[inner.length - 1] = mid.at(i);
+    const last = blend(inner, end, .86);
+    last[last.length - 1] = outer.at(i);
+    return [first, inner, last, end];
+  };
+  const deck = back.at(-1);
+  // The repeated width at the engine well follows both ends of its vertical lip.
+  const start = [0, .27, .34, .36, .36, .48, .487, .495, .572, .634, .658, .675, .687, .697, .71, .72]
+    .map((y, i) => {
+      const [a, b] = i < 4 ? [joint[7], joint[6]] : [joint[5], joint[4]];
+      return [-x, y, mix(a[1], b[1], (y - a[0]) / (b[0] - a[0]))];
+    });
+  const crown = [.964, .921, .915, .915, .924, 1.005, 1.008, 1.009, 1.014, 1.027, 1.031, 1.034, 1.035, 1.035, 1.035, 1.032]
+    .map((z, i) => [1.493, mix(start[i][1], deck[i][1], .48), z]);
+  const roof = cover(start, crown, deck, -1);
+  for (const [a, b] of [[0, 3], [3, 6], [6, 15]]) skin(roof.map(row => row.slice(a, b + 1)), 0, 0, 1);
+  const base = back[0].map((_, i) => [-x, ...lerp(joint[0], joint[1], i / (back[0].length - 1))]);
+  skin(cover(base, blend(base, back[0], .57), back[0], 0), 0, 0, -1);
+  // Seat the vents just above the recess, parallel to its upper slope.
+  const [depth, z] = lerp(shoulder, lip, .416);
+  return { x: -depth - .012, z, pitch: -atan2(lip[0] - shoulder[0], lip[1] - shoulder[1]) };
+}
 // Battle Tread rear assembly. Heights are relative to the road.
-function crawlerTail(m, g, paint, dark, black, jet) {
+function crawlerTail(m, g, paint, dark, black, jet, vent) {
   const box = (x, y, z, a, b, h, bevel, c, mat = 3) => mBox(m, x, y, g + z, a, b, h, bevel, c, mat);
   const rod = (a, b, r, c = dark, mat = 3, n = 10) =>
     mCyl(m, [a[0], a[1], g + a[2]], [b[0], b[1], g + b[2]], r, r, n, c, mat);
   const bolt = (x, y, z, r = .011) => rod([x + .005, y, z], [x - .004, y, z], r, COL_IRON, 3, 6);
+  // Roll an insert across the panel, then pitch it along the slope of the deck.
+  const mount = (x, y, z, roll, pitch) => {
+    const a = cos(pitch), b = sin(pitch), c = cos(roll), d = sin(roll);
+    m.t = [x, y, g + z];
+    m.r = [a, b * d, b * c, 0, c, -d, -b, a * d, a * c];
+  };
   // Clipped corners on the casing and the hollow, stepped outlet.
+  mAt(m, -.021, 0, -.017);
   const port = (x, w, h, b) => [x, [[0, -h], [w - b, -h], [w, b - h], [w, h - b], [w - b, h], [0, h]]
     .map(([y, z]) => [y, g + .825 + z])];
   mHull(m, [port(-1.41, .211, .147, .074), port(-1.56, .289, .192, .085),
@@ -750,62 +853,61 @@ function crawlerTail(m, g, paint, dark, black, jet) {
     mFlame(m, [-2.04, k * .059, g + .825], [-2.75 + abs(k) * .083, k * .044, g + .825], .049, jet);
   }
   for (let k = 0; k < 10; k++) box(-1.88 + k * .028, 0, 1.013, .01, .152, .007, .004, black, 1);
+  mAt(m);
   // Recessed centre step with a pair of swept end guards.
-  mHull(m, [[-1.742, .548, .304, .532], [-1.95, .582, .32, .485], [-2.038, .496, .344, .461]]
+  mHull(m, [[-1.764, .548, .299, .527], [-1.972, .582, .315, .48], [-2.06, .496, .339, .456]]
     .map(([x, w, lo, hi]) => [x, [[0, lo], [w - .026, lo], [w, lo + .026], [w, hi - .019], [w - .019, hi], [0, hi]].map(([y,z]) => [y, g + z])]), dark, 19);
-  box(-1.807, 0, .516, .035, .564, .095, .028, COL_IRON, 19);
-  box(-2.038, 0, .402, .012, .218, .044, .009, black, 1);
+  box(-1.829, 0, .511, .035, .564, .095, .028, COL_IRON, 19);
+  box(-2.06, 0, .397, .012, .218, .044, .009, black, 1);
   for (const s of [-1, 1]) {
-    mAt(m, -2.046, s * .379, g + .427, 2, -s * .205);
+    mAt(m, -2.068, s * .379, g + .422, 2, -s * .205);
     mBox(m, 0, 0, 0, .06, .171, .098, .031, dark, 19);
     mBox(m, -.056, 0, .014, .012, .133, .042, .011, black, 1);
     mBox(m, -.069, 0, .017, .006, .105, .011, .005, paint, 8);
     mAt(m);
-    rod([-2.064, s * .389, .499], [-1.832, s * .256, .568], .022);
+    rod([-2.086, s * .389, .494], [-1.854, s * .256, .563], .022);
     for (const y of [.07, .165]) {
-      mBlade(m, [[-2.013, s * y, g + .454], [-1.828, s * y, g + .467],
-        [-1.828, s * y, g + .578]], [0, 1, 0], .012, COL_IRON, 19);
+      mBlade(m, [[-2.035, s * y, g + .449], [-1.85, s * y, g + .462],
+        [-1.85, s * y, g + .573]], [0, 1, 0], .012, COL_IRON, 19);
     }
-    box(-2.052, s * .118, .366, .042, .022, .044, .012, jet, 23);
+    box(-2.074, s * .118, .361, .042, .022, .044, .012, jet, 23);
     // Twin swept brake lights and three slanted vents above each housing.
     const y = s * .557;
-    box(-1.804, y, .754, .031, .181, .088, .026, [.079, .008, .009], 1);
-    for (const z of [.724, .779]) {
-      box(-1.836, y - s * .032, z, .011, .121, .016, .009, COL_RED, 21);
-      mAt(m, -1.836, y + s * .117, g + z + .014, 0, s * .414);
+    box(-1.727, y, .747, .031, .181, .088, .026, [.079, .008, .009], 1);
+    for (const z of [.717, .772]) {
+      box(-1.759, y - s * .032, z, .011, .121, .016, .009, COL_RED, 21);
+      mAt(m, -1.759, y + s * .117, g + z + .014, 0, s * .414);
       mBox(m, 0, 0, 0, .011, .04, .016, .009, COL_RED, 21);
       mAt(m);
     }
-    for (const z of [.676, .832]) rod([-1.864, y - .154, z], [-1.864, y + .154, z], .007, black, 1);
+    for (const z of [.669, .825]) rod([-1.787, y - .154, z], [-1.787, y + .154, z], .007, black, 1);
     for (const offset of [-.103, .077]) {
       const t = y + s * offset;
-      rod([-1.867, t, .654], [-1.867, t + s * .034, .861], .008, black, 1);
-      for (const z of [.654, .861]) {
-        const w = z === .654 ? t : t + s * .034;
-        rod([-1.867, w, z], [-1.781, w, z], .008, black, 1);
-      }
+      rod([-1.79, t, .647], [-1.79, t + s * .034, .854], .008, black, 1);
+      for (const [w, z] of [[t, .647], [t + s * .034, .854]])
+        rod([-1.79, w, z], [-1.704, w, z], .008, black, 1);
     }
     for (let k = -1; k <= 1; k++) {
-      mAt(m, -1.794, y + s * k * .071, g + .916 + k * .006, 0, -s * .36);
+      mount(vent.x + sin(vent.pitch) * k * .006, y + s * k * .071, vent.z + cos(vent.pitch) * k * .006, -s * .36, vent.pitch);
       mBox(m, 0, 0, 0, .009, .021, .034, .008, COL_IRON, 19);
       mBox(m, -.009, 0, 0, .004, .013, .025, .004, black, 1);
       mAt(m);
     }
     for (let k = 0; k < 8; k++) {
-      mAt(m, -1.903 + .042 * k, s * .244, g + .966, 0, -s * .8);
+      mAt(m, -1.924 + .042 * k, s * .244, g + .949, 0, -s * .8);
       mBox(m, 0, 0, 0, .012, .055, .007, .005, COL_IRON, 3);
       mAt(m);
     }
     // Dark shoulder inserts and the two raised deck covers.
-    mAt(m, -1.405, y, g + .999, 0, s * .187);
+    mount(-1.493, s * .589, 1.007, s * .06, .039);
     mBox(m, 0, 0, 0, .331, .097, .019, .018, black, 1);
     for (let k = 0; k < 7; k++) mBox(m, .061 + k * .035, 0, .019, .009, .073, .004, .003, COL_IRON, 19);
     mAt(m);
     box(-1.293, s * .251, .982, .156, .091, .061, .024, paint, 8);
     rod([-1.322, s * .25, 1.04], [-1.322, s * .25, 1.047], .052, COL_IRON);
     rod([-1.322, s * .25, 1.047], [-1.322, s * .25, 1.05], .044, paint, 8);
-    bolt(-1.844, s * .49, .569);
-    bolt(-1.793, s * .33, .752);
+    bolt(-1.799, s * .49, .562);
+    bolt(-1.75012, s * .33, .745);
   }
 }
 function crawlerMesh(d) {
@@ -817,11 +919,12 @@ function crawlerMesh(d) {
   mLoft(m, [[-1.7, 0.4, g + 0.28, g + 0.5, 6], [0.2, 0.4, g + 0.24, g + 0.44, 6], [1.6, 0.3, g + 0.28, g + 0.4, 5]], 18, COL_DARK, 3);
   // body with engine well. Outline: keel, bottom edge, two chines, deck edge, well lip and foot, middle
   const W = 0.36, F = 0.6, jet = [0.25, 0.7, 1], sec = (x, yb, zb, y1, z1, y2, z2, yd, zd, zt, well) => [x, [[0, zb], [yb, zb], [y1, z1], [y2, z2], [yd, zd], [min(W, yd * 0.7), zt], well ? [W - 0.02, F] : [min(W, yd * 0.7), zt + 0.03], [0, well ? F : zt + 0.06]]];
+  const rear = sec(-1.19, 0.52, 0.34, 0.82, 0.46, 0.85, 0.84, 0.72, 1.04, 0.92);
   mHull(m, up([sec(2.06, 0.2, 0.34, 0.28, 0.38, 0.28, 0.6, 0.26, 0.64, 0.65), sec(1.84, 0.44, 0.32, 0.6, 0.38, 0.62, 0.62, 0.56, 0.68, 0.7), sec(1.5, 0.5, 0.3, 0.7, 0.38, 0.71, 0.6, 0.63, 0.72, 0.74),
     sec(1.3, 0.34, 0.3, 0.7, 0.57, 0.74, 0.62, 0.65, 0.74, 0.76), sec(0.9, 0.34, 0.3, 0.73, 0.6, 0.76, 0.65, 0.67, 0.77, 0.79),
     sec(-0.16, 0.52, 0.3, 0.74, 0.42, 0.78, 0.72, 0.66, 0.9, 0.88), sec(-0.2, 0.52, 0.3, 0.74, 0.42, 0.78, 0.72, 0.66, 0.9, 0.88, 1), sec(-0.7, 0.52, 0.32, 0.8, 0.44, 0.84, 0.8, 0.72, 1.0, 0.92, 1),
-    sec(-1.15, 0.52, 0.34, 0.82, 0.46, 0.85, 0.84, 0.72, 1.04, 0.92, 1), sec(-1.19, 0.52, 0.34, 0.82, 0.46, 0.85, 0.84, 0.72, 1.04, 0.92), sec(-1.5, 0.52, 0.36, 0.82, 0.48, 0.85, 0.86, 0.72, 1.04, 0.9),
-    sec(-1.79, .612, .355, .751, .445, .796, .847, .666, 1.014, .988)]), paint, 8);
+    sec(-1.15, 0.52, 0.34, 0.82, 0.46, 0.85, 0.84, 0.72, 1.04, 0.92, 1), rear]), paint, 8);
+  const vent = crawlerRearHull(m, g, paint, rear);
   // glass cabin and band
   if (!V) { const cs = [[1.05, 0.42, 0.82, 0.9], [0.8, 0.56, 0.82, 0.99], [0.45, 0.6, 0.8, 1.06], [0.12, 0.6, 0.84, 1.08], [-0.04, 0.57, 0.86, 1.02]]; // x, half width, rim height, top
     mLoft(m, cs.map(([x, w, r, t]) => [x, w, g + 2 * r - t, g + t, 3]), 30, [0, 0, 0], 10);
@@ -908,7 +1011,7 @@ function crawlerMesh(d) {
   mBox(m, 0, 0, 0, .36, .106, .024, .022, graphite, 3);
   for (const s of [-1, 1]) mBox(m, 0, s * .05, .025, .304, .017, .004, .003, bronze, 1);
   mAt(m);
-  crawlerTail(m, g, paint, graphite, blk, jet);
+  crawlerTail(m, g, paint, graphite, blk, jet, vent);
   // Canted winglets and a short dorsal fin behind the engine frame.
   for (const s of [-1, 1]) {
     mAt(m, -1.545, s * .736, g + 1.046, 0, -s * .5);

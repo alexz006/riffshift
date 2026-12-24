@@ -731,7 +731,7 @@ async function campAct(a) {
   if (k === 'minimap') { mapPrefs[v] = +w; keep('scrapMap.' + v, w); mapPosition(); hudMapTr = null; campDraw(); return; }
   if (k === 'foes') { optFoes = v === '1'; keep('scrapFoes', v); campDraw(); return; }
   if (k === 'resetCam') { for (const f in camFields) if (camFields[f][1] === optCam) camSet[f] = CAM_DEFAULT[f]; keep('scrapCamSet', JSON.stringify(camSet)); campDraw(); return; }
-  if (k === 'optback') { const single = campScr !== 'mpopt' && optFrom === 'single' && track !== tracks.get(tkey(raceSeed)); if (single) await raceNew(raceSeed, true); campShow(campScr !== 'mpopt' ? optFrom : mpBack === 'mproom' && !mpRoom ? 'mp' : mpBack); if (single) setShow(); return; }
+  if (k === 'optback') { const single = campScr !== 'mpopt' && optFrom === 'single' && track !== tracks.get(tkey(raceSeed)); if (single) await raceNew(raceSeed, true); campShow(campScr !== 'mpopt' ? optFrom : mpBack === 'mproom' && !mpRoom ? 'mp' : mpBack); if (campScr === 'single') setShow(); return; }
   if (k === 'resetTracks') {
     for (const key of Object.keys(trackFields)) {
       trackOffsets[key] = TRACK_DEFAULT[key];

@@ -239,7 +239,12 @@ const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPa
 const pAsh = FX_ASH ? await (() => { const m = mod(ASH_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'ash');
   return RP({ label: 'ash', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })() : null;
-const gAsh = FX_ASH ? ashMesh(FX_ASH * 8) : null, gAshC = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: FX_ASH * 6 }, gAshH = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: (FX_ASH >> 1) * 6 }; // wind-borne particles: gAsh all (snow), gAshC first FX_ASH, gAshH half (motes)
+const pBar = await (() => { const m = mod(BAR_WGSL, 'bars');
+  return RP({ label: 'bars', layout: device.createPipelineLayout({ bindGroupLayouts: [] }), vertex: { module: m, entryPoint: 'vs', buffers: [{ arrayStride: 40, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }, { shaderLocation: 2, offset: 32, format: 'float32x2' }] }] },
+    fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] },
+    primitive: { topology: 'triangle-strip', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less' }, multisample: { count: MSAA } }); })();
+const barData = new Float32Array(8 * 10), barBuffer = device.createBuffer({ size: barData.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const gAsh = FX_ASH ? ashMesh(FX_ASH * 8) : null, gAshC = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: FX_ASH * 6 }, gAshH = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: (FX_ASH >> 1) * 6 }, gAshF = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: round(FX_ASH * 1.5) * 6 }; // wind-borne particles: gAsh all (snow), gAshC first FX_ASH, gAshH half (motes)
 let gSmoke = null, gRoad = null, gWall = null, gGround = null, sceneTr = null;
 const gateM = new Float32Array(16);
 const meshDrop = (list) => { for (const g of list) if (g) { g.vb.destroy(); g.ib.destroy(); } };
@@ -539,7 +544,7 @@ function treadDistances(race, cars) {
   }
   return state.metres;
 }
-function sceneDraw(cam, race, cars, lamps, time) {
+function sceneDraw(cam, race, cars, lamps, time, showBars) {
   sceneSize();
   const tr = sceneTr, n = race.n;
   const travel = treadDistances(race, cars);
@@ -865,12 +870,14 @@ function sceneDraw(cam, race, cars, lamps, time) {
         p.setVertexBuffer(0,g.vb); p.setIndexBuffer(g.ib,'uint32');
         p.drawIndexed(g.n, iItem[6]-iItem[5], 0, 0, iItem[5]);
       }
+      const bars = showBars ? hudBars(race, cars, barData) : 0;
+      if (bars) { device.queue.writeBuffer(barBuffer, 0, barData, 0, bars * 10); p.setPipeline(pBar); p.setVertexBuffer(0, barBuffer); p.draw(4, bars); }
     }
     p.end();
     { const sm = gSmoke && QS.get('smoke') !== '0', ash = gAsh && roadStyle(sceneTr.planet);
       if (!cam.shotsOnly && (sm || gGround?.mist || ash || plumeCount || sprayCount)) { const s = e.beginRenderPass({ colorAttachments: [{ view: hdrV, loadOp: 'load', storeOp: 'store' }] }); s.setBindGroup(0, frameBG); s.setBindGroup(1, smokeBG);
         if (gGround?.mist) { s.setPipeline(pSmoke); drawPlain(s,gGround.mist); }
-        if (sm) { s.setPipeline(pSmoke); drawPlain(s, gSmoke); } if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : gAshC); }
+        if (sm) { s.setPipeline(pSmoke); drawPlain(s, gSmoke); } if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : ash === 6 ? gAshF : gAshC); }
         if (sprayCount) { s.setPipeline(pSpray); s.setVertexBuffer(0,sprayBuffer); s.draw(4,sprayCount); }
         if (plumeCount) { s.setPipeline(pPlume); s.setVertexBuffer(0,plumeBuffer); s.draw(4,plumeCount); }
         s.end(); } } // translucent, drawn last

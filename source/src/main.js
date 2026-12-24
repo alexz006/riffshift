@@ -34,7 +34,9 @@ function placeCopy() {
 }
 $('hp').addEventListener('click', (e) => { placeCopy(); e.currentTarget.blur(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyC' && (e.ctrlKey || e.metaKey) && !e.repeat && !demo && body.classList.contains('g')) { e.preventDefault(); placeCopy(); } });
-async function raceNew(seed, isDemo) {
+let raceBusy = 0;
+async function raceNew(seed, isDemo) { raceBusy++; try { return await raceBuild(seed, isDemo); } finally { raceBusy--; } }
+async function raceBuild(seed, isDemo) {
   me = 0; $('fa').textContent = 'Race again';
   // show a "building" window before making a new planet or circuit
   const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || skyRound !== -1 || track !== tracks.get(tkey(seed, sr < 0 ? 1 : sr)), ld = $('ld'), shown = make && !body.classList.contains('l');
@@ -293,7 +295,7 @@ function gameFrame(dt) {
   camFrame(dt, drawCars, me);
   // start lights: a red per 0.5 s, then green for 2 s
   const lamps = demo ? 0 : race.tick < RACE_COUNT ? min(5, floor(race.tick / (RACE_COUNT / 6)) + 0) : race.tick < RACE_COUNT + 2 * SIM_HZ ? 6 : 0;
-  combatEar(cam); sceneDraw(cam, race, drawCars, lamps, simTime);
+  combatEar(cam); sceneDraw(cam, race, drawCars, lamps, simTime, !demo && optFoes && body.classList.contains('g') && !body.classList.contains('f'));
   if (!demo) {
     hudFrame(race, me, drawCars); hudNames(race, me, drawCars);
     const o = me * CAR_N, d = race.desc[me], sl = max(C[o + C_SLIP], C[o + C_SLIP + 1], C[o + C_SLIP + 2], C[o + C_SLIP + 3]);
@@ -311,7 +313,7 @@ const raceFocus = () => { const a = document.activeElement; if (a && a !== body 
 const raceOn = () => { held = false; paused = false; body.className = 'g'; raceFocus(); heldMark(); audioStart(); voicePrepare(race); voiceRace?.pause(false); musicOn(); };
 const optMark = () => {
   for (const b of document.querySelectorAll('#m [data-lv]')) b.classList.toggle('on', +b.dataset.lv === +kept('scrapLv', LV));
-  for (const c of $('tp').children) c.classList.toggle('on', +c.dataset.seed === raceSeed);
+  for (const c of $('tp').children) c.classList.toggle('on', c.width > 0 && +c.dataset.seed === raceSeed);
   // chosen driver and car
   faceAt($('df'), optDriver); faceAt($('hf'), optDriver); $('dn').textContent = DRIVERS[optDriver].name; $('dk').textContent = DRIVERS[optDriver].perk;
   $('pn').textContent = (optPlanet + 1) + '. ' + PLANETS[optPlanet].name; $('pk').textContent = stageOf(optPlanet).note;
@@ -322,24 +324,61 @@ const optMark = () => {
   $('ap').classList.toggle('on', +kept('scrapLv', LV) !== LV);
 };
 let raceStarting = false; // ignore a second press during the race build
-const raceStart = async () => { if (raceStarting) return; raceStarting = true; try { audioStart(); musicPlay(() => !demo && race.cars[C_FIN] < 0); await raceNew(raceSeed, false); body.className = 'g'; paused = false; raceFocus(); } finally { raceStarting = false; } };
-// circuit picker: four maps from the set's seed
-let optSet = +kept('scrapSet', optSeed);
-const setSeeds = (base) => [0, 1, 2, 3].map((k) => k ? (Math.imul((base ^ Math.imul(k, 0x9e3779b1)) | 0, 0x85ebca6b) >>> 1) || k : base);
-if (!setSeeds(optSet).includes(optSeed)) optSet = optSeed;
-async function setShow() {
-  const seeds = setSeeds(optSet), box = $('tp');
-  while (box.children.length < 4) { const c = document.createElement('canvas'); c.onclick = async () => { const s = +c.dataset.seed; if (s === raceSeed || !c.width) return; optSeed = s; keep('scrapSeed', s); await raceNew(s, true); optMark(); }; box.appendChild(c); }
-  for (let k = 0; k < 4; k++) { const c = box.children[k]; c.dataset.seed = seeds[k]; c.title = 'Circuit ' + (k + 1); c.width = c.height = 0; }
-  optMark();
-  // current one now, the rest one per frame
-  for (let k = 0; k < 4; k++) {
-    const c = box.children[k]; if (+c.dataset.seed !== seeds[k]) return; // superseded
-    if (!tracks.has(tkey(seeds[k]))) await new Promise((ok) => setTimeout(ok, 30));
-    const tr = trackOf(seeds[k]), px = max(64, round((c.clientWidth || 80) * min(devicePixelRatio || 1, 2)));
-    c.width = c.height = px; const f = mapFit(tr, px), g = c.getContext('2d'); g.translate(px * 0.08, 0); g.scale(0.84, 0.84); mapRoad(g, tr, f, px); g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#ffe2c2'; g.font = `700 ${round(px * 0.14)}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(round(tr.len) + ' m', px * 0.5, px * 0.95);
+const raceStart = async () => { if (raceStarting || raceBusy) return; raceStarting = true; try { audioStart(); musicPlay(() => !demo && race.cars[C_FIN] < 0); await raceNew(raceSeed, false); body.className = 'g'; paused = false; raceFocus(); } finally { raceStarting = false; } };
+// circuit picker: four maps from the set's seed, look-alikes passed over
+let optSet = QS.has('seed') ? optSeed : +kept('scrapSet', optSeed), setJob = 0;
+const setSeed = (base, k) => k ? (Math.imul((base ^ Math.imul(k, 0x9e3779b1)) | 0, 0x85ebca6b) >>> 1) || k : base;
+const setTurns = new Map(), setDone = new Map();
+// Heading change over 48 equal parts of the lap.
+function trackTurns(tr) {
+  const n = tr.n, q = tr.quad, X = [], Y = [], L = [0], out = new Float32Array(48);
+  for (let i = 0; i <= n; i++) { const o = (i % n) * 12; X.push((q[o] + q[o + 3]) / 2); Y.push((q[o + 1] + q[o + 4]) / 2); if (i) L.push(L[i - 1] + hypot(X[i] - X[i - 1], Y[i] - Y[i - 1])); }
+  const at = (d) => { d %= L[n]; let i = 0; while (i < n - 1 && L[i + 1] < d) i++; const t = (d - L[i]) / (L[i + 1] - L[i] || 1); return [mix(X[i], X[i + 1], t), mix(Y[i], Y[i + 1], t)]; };
+  for (let k = 0, was = 0; k <= 48; k++) { const a = at(L[n] * k / 48), b = at(L[n] * (k + 0.5) / 48), h = atan2(b[1] - a[1], b[0] - a[0]); if (k) { const c = h - was; out[k - 1] = c - TAU * round(c / TAU); } was = h; }
+  return out;
+}
+// Least difference of two laps over the start point, mirror image and direction.
+function turnsApart(a, b) {
+  let best = Infinity;
+  for (let m = -1; m <= 1; m += 2) for (let back = 0; back < 2; back++) for (let s = 0; s < 48; s++) {
+    let e = 0; for (let k = 0; k < 48 && e < best; k++) { const d = back ? a[k] + m * b[(s - k + 96) % 48] : a[k] - m * b[(s + k) % 48]; e += d * d; }
+    best = min(best, e);
   }
+  return sqrt(best / 48);
+}
+const setKeep = (key, tr) => { tracks.delete(key); tracks.set(key, tr); if (tracks.size > 12) tracks.delete(tracks.keys().next().value); };
+function setDraw(c, tr) {
+  const px = max(64, round((c.clientWidth || 80) * min(devicePixelRatio || 1, 2)));
+  c.width = c.height = px; c.disabled = false; c.style.pointerEvents = ''; const f = mapFit(tr, px), g = c.getContext('2d'); g.translate(px * 0.08, 0); g.scale(0.84, 0.84); mapRoad(g, tr, f, px); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#ffe2c2'; g.font = `700 ${round(px * 0.14)}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(round(tr.len) + ' m', px * 0.5, px * 0.95);
+}
+async function setShow() {
+  const job = ++setJob, box = $('tp'), key = tkey(optSet), base = optSet, live = () => job === setJob && key === tkey(optSet) && campScr === 'single' && body.classList.contains('k');
+  while (box.children.length < 4) { const c = document.createElement('canvas'); c.onclick = async () => { const s = +c.dataset.seed; if (s === raceSeed || !c.width) return; optSeed = s; keep('scrapSeed', s); keep('scrapSet', optSet); await raceNew(s, true); optMark(); }; box.appendChild(c); }
+  for (let k = 0; k < 4; k++) { const c = box.children[k]; c.dataset.seed = k ? '' : base; c.title = 'Circuit ' + (k + 1); c.width = c.height = 0; c.disabled = true; c.style.pointerEvents = 'none'; }
+  optMark(); if (!live()) return;
+  const wait = () => new Promise((ok) => setTimeout(ok, 30)), made = new Map();
+  const lap = async (seed) => { const id = tkey(seed); let tr = tracks.get(id) || made.get(seed); if (!tr) { await wait(); if (!live()) return null; tr = trackMake(seed, optPlanet, 1, trackOffsets); made.set(seed, tr); } if (tr && !setTurns.has(id)) { setTurns.set(id, trackTurns(tr)); if (setTurns.size > 96) setTurns.delete(setTurns.keys().next().value); } return tr; };
+  const first = await lap(base); if (!first || !live()) return;
+  setKeep(tkey(base), first); setDraw(box.children[0], first); optMark();
+  let four = setDone.get(key);
+  if (!four) {
+    // Take the three that differ most from the first one and from each other.
+    const short = optPlanet === 3 && trackOffsets.len < -2, soft = short ? 6 : 12, hard = short ? 12 : 18, S = [base], T = [setTurns.get(tkey(base))], D = [[0]]; let pick = null, score = -1;
+    for (let k = 1; k <= hard && score < 0.28 && !(k > soft && score >= 0.2); k++) {
+      const seed = setSeed(base, k); if (S.includes(seed)) continue;
+      if (!await lap(seed)) { if (!live()) return; continue; }
+      const n = S.length, t = setTurns.get(tkey(seed)), row = T.map((o) => turnsApart(o, t)); S.push(seed); T.push(t); for (let a = 0; a < n; a++) D[a].push(row[a]); D.push([...row, 0]);
+      for (let a = 1; a < n; a++) for (let b = a + 1; b < n; b++) { const m = min(D[0][a], D[0][b], D[0][n], D[a][b], D[a][n], D[b][n]); if (m > score) { score = m; pick = [a, b, n]; } }
+    }
+    if (!pick) return;
+    four = [base, ...pick.map((a) => S[a])]; setDone.set(key, four); if (setDone.size > 24) setDone.delete(setDone.keys().next().value);
+  }
+  if (!four.includes(optSeed)) { optSet = optSeed; return setShow(); }
+  // The other three appear together when the choice is made.
+  for (let k = 1; k < 4; k++) { const tr = await lap(four[k]); if (!tr || !live()) return; setKeep(tkey(four[k]), tr); }
+  for (let k = 1; k < 4; k++) { const c = box.children[k]; c.dataset.seed = four[k]; setDraw(c, tracks.get(tkey(four[k]))); }
+  optMark();
 }
 $('go').onclick = () => held ? raceOn() : raceStart(); $('gn').onclick = raceStart;
 $('ol').onchange = () => { optLaps = +$('ol').value; keep('scrapLaps', optLaps); };
