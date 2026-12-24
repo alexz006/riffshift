@@ -12,12 +12,13 @@ const save = { v: 1, up: {}, car: 0, money: 100000, driver: 0, planet: last, tra
   ps: sim.PLANETS.map(() => 1), done: sim.PLANETS.map((_, i) => +(i < last)) };
 const store = new Map(), els = {};
 const shows = [];
-function load(data) {
+function load(data, trackMake = sim.trackMake) {
   store.set('scrapCamp', JSON.stringify(data));
-  return runInNewContext(source + '\n' + cache + '\n({ campForm, campCircuitSeed, selectedSeed: () => lastCircuit?.seed, trackOf, ending: campEnding, camp, applyLocalBotTuning, campFinish, campCars, raceCars, localCar, campRace, singleRivals, shopOf, CHARGE_MAX, takeCar, extraTrade, shelf: advanced => { advancedShop = advanced; return extraShop(shopOf(camp.car), camp.ch.extras || []); }, buy: t => { campSee = t; return campAct("buy"); }, note: () => campRes.note, act: campAct, car: () => optCar, html: () => $("cg").innerHTML, single: () => { campScr = "single"; campDraw(); } })', {
+  return runInNewContext(source + '\n' + cache + '\n({ campForm, campCircuitSeed, trackOf, ending: campEnding, camp, applyLocalBotTuning, campFinish, campCars, raceCars, localCar, campRace, singleRivals, shopOf, CHARGE_MAX, takeCar, extraTrade, shelf: advanced => { advancedShop = advanced; return extraShop(shopOf(camp.car), camp.ch.extras || []); }, buy: t => { campSee = t; return campAct("buy"); }, note: () => campRes.note, act: campAct, car: () => optCar, html: () => $("cg").innerHTML, single: () => { campScr = "single"; campDraw(); } })', {
     replayTake() {}, replayRest() {}, replayOffer() {}, replayOpen: async () => 0, replayLoad: async () => new Map(), replayShow: (clips, who) => who, endingOn: false, endingRun: async (show) => { shows.push(await show); }, voiceNew() {}, musicStop() {}, raceNew: async () => 0, document: { createElement: () => ({ getContext: () => null }) }, track: null, icon: name => name, getComputedStyle: () => ({}),
-    ...sim, PAINTS: Array(8), optDriver: 0, innerWidth: 1280, innerHeight: 720, addEventListener() {},
-    facePosition: () => "0 0", optLevel: 1, optCar: 0, optPlanet: data.planet, optLaps: 3, optBots: 5, optPaint: 0, raceSeed: 1, $: (id) => els[id] ??= { addEventListener() {}, appendChild() {}, querySelectorAll() { return []; }, style: { setProperty() {} } },
+    ...sim, trackMake, PAINTS: Array(8), optDriver: 0, innerWidth: 1280, innerHeight: 720, addEventListener() {},
+    facePosition: () => "0 0", optLevel: 1, optCar: 0, optPlanet: data.planet, optLaps: 3, optBots: 5, optPaint: 0, raceSeed: 1,
+    $: id => id === 'mapPreview' ? null : els[id] ??= { addEventListener() {}, appendChild() {}, querySelectorAll() { return []; }, style: { setProperty() {} } },
     kept: (k, d) => store.get(k) ?? d, keep: (k, v) => store.set(k, v),
     race: { place: [0, 1, 2], desc: [{}, {}, {}] }
   });
@@ -269,24 +270,129 @@ for (const seed of [20261207, 19839, 977]) for (let p = 0; p <= last; p++) {
 }
 console.log('PASS Campaign track features by division and full rules outside campaign');
 
-for (let planet=0;planet<=last;planet++) {
-  const state = {...save,planet,salt:977,ps:save.ps.slice()};
-  const g = load(state), forms = [];
-  for (let division=0;division<2;division++) for (let j=0;j<8;j++) {
-    g.camp.ps[planet] = division;
-    g.camp.track = j;
-    const seed = g.campCircuitSeed(), preview = g.trackOf(seed,division);
-    assert.equal(g.selectedSeed(),seed,'campaign did not need the fallback seed');
-    assert.equal(preview.form,g.campForm());
-    assert.equal(preview,g.trackOf(g.campCircuitSeed(),division),'preview and race use the same circuit');
-    forms.push(preview.form);
-    if (j === 4) {
-      const resumed = load(g.camp);
-      assert.equal(resumed.campCircuitSeed(),seed);
-      assert.equal(resumed.trackOf(seed,division).hash,preview.hash);
-      assert.equal(sim.trackMake(seed,planet,division,sim.TRACK_DEFAULT).hash,preview.hash);
+for (const profile of [sim.TRACK_DEFAULT, {len: -5, wid: 7}]) {
+  store.set('scrapTrack_len', profile.len); store.set('scrapTrack_wid', profile.wid);
+  for (let planet = 0; planet <= last; planet++) {
+    const g = load({...save, planet, salt: 977}), forms = [], families = [];
+    for (let division = 0; division < 2; division++) for (let j = 0; j < 8; j++) {
+      g.camp.ps[planet] = division;
+      g.camp.track = j;
+      const seed = g.campCircuitSeed(), preview = g.trackOf(seed, division), form = g.campForm();
+      assert.equal(preview.form, form, [profile.len, planet, division, j, seed, form].join());
+      assert.equal(preview, g.trackOf(g.campCircuitSeed(), division), 'preview and race use the same circuit');
+      forms.push(preview.form); families.push(preview.form % 4);
+      if (j === 0 || j === 4) {
+        const resumed = load(g.camp);
+        assert.equal(resumed.campCircuitSeed(), seed);
+        assert.equal(resumed.trackOf(seed, division).hash, preview.hash);
+        assert.equal(sim.trackMake(seed, planet, division, profile).hash, preview.hash);
+      }
+    }
+    for (let j = 0; j < forms.length; j += 4) {
+      assert.equal(new Set(families.slice(j, j + 4)).size, 4);
+      if (j) assert.notEqual(families[j - 1], families[j]);
+      if (j >= 8) assert.equal(new Set(forms.slice(j - 8, j + 4)).size, 12);
     }
   }
-  for (let j=0;j+6<=forms.length;j++) assert.equal(new Set(forms.slice(j,j+6)).size,6);
 }
-console.log('PASS campaign cycles all six forms, including after reload and division changes');
+store.delete('scrapTrack_len'); store.delete('scrapTrack_wid');
+// The preferred plan can fail on a short track. Keep trying for an exact
+// match, then keep the right family even if another scheme was built.
+for (const exact of [true, false]) {
+  let attempts = 0;
+  const g = load(save, seed => {
+    const form = sim.shapeIndex(seed);
+    attempts++;
+    return {form: (form + (attempts === 1 ? 1 : exact && attempts === 3 ? 0 : 4)) % 12};
+  });
+  const seed = g.campCircuitSeed();
+  assert.equal(g.trackOf(seed).form, (g.campForm() + (exact ? 0 : 4)) % 12);
+  assert.equal(attempts, exact ? 3 : 6);
+}
+console.log('PASS campaign visits four families per block and cycles twelve layouts across divisions and reloads');
+
+// Single race: use the real picker, cache and selection marks with a canvas
+// that records the track it was asked to draw.
+function picker(saved, query, planet, profile) {
+  const box = {children: [], appendChild(c) { this.children.push(c); }};
+  const noop = () => {}, other = {children: [], classList: {toggle: noop}};
+  const seed = query ?? saved.get('scrapSeed'), built = [];
+  const ctx = {
+    ...sim, optPlanet: planet, trackOffsets: profile, optSeed: seed, raceSeed: seed, campScr: 'single',
+    QS: {has: k => k === 'seed' && query !== undefined}, kept: (k, d) => saved.get(k) ?? d, keep: (k, v) => saved.set(k, v),
+    trackMake(...args) { built.push(args[0]); return sim.trackMake(...args); },
+    body: {classList: {contains: s => s === 'k'}}, $: id => id === 'tp' ? box : other,
+    document: {querySelectorAll: () => [], createElement: () => {
+      const c = {style: {}, dataset: {}, classList: {toggle: (_, on) => { c.selected = on; }}};
+      c.getContext = () => ({c, translate: noop, scale: noop, setTransform: noop, fillText: noop});
+      return c;
+    }},
+    devicePixelRatio: 1, mapFit: noop, mapRoad: (g, tr) => { g.c.track = tr; },
+    faceAt: noop, optDriver: 0, optCar: 0, optLaps: 3, optBots: 0, optSound: true, LV: 0, raceCars: () => [],
+    setTimeout: fn => setImmediate(fn)
+  };
+  const code = cache + main.slice(main.indexOf('const optMark ='), main.indexOf("$('go').onclick ="));
+  const api = runInNewContext(code + '\ntrackOf(optSeed); async function raceNew(seed) { raceSeed = trackOf(seed).seed; }\n({setShow, trackOf})', ctx);
+  return {...api, ctx, built, maps: box.children};
+}
+{
+  const saved = new Map([['scrapSet', 12], ['scrapSeed', 34]]);
+  const p = picker(saved, 0, 0, sim.TRACK_DEFAULT);
+  const pending = p.setShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(p.maps[0].selected && p.maps[0].track.seed === 0, 'URL seed is marked before the other tracks are ready');
+  assert.ok(p.maps.slice(1).every(c => c.disabled && !c.selected));
+  await p.maps[2].onclick();
+  assert.equal(p.ctx.raceSeed, 0);
+  p.ctx.body.classList.contains = () => false;
+  await pending;
+  assert.deepEqual(p.built, [0], 'no more candidates after the race starts');
+  assert.equal(saved.get('scrapSeed'), 34);
+}
+{
+  // A saved choice no longer in the regenerated set still opens first.
+  const saved = new Map([['scrapSet', 34], ['scrapSeed', 977]]);
+  const p = picker(saved, undefined, 0, sim.TRACK_DEFAULT);
+  await p.setShow();
+  assert.ok(p.maps[0].selected && p.maps[0].track.seed === 977);
+  assert.equal(new Set(p.maps.map(c => c.track.form % 4)).size, 4);
+}
+{
+  // First a fallback into the base family, then two different families
+  // with identical geometry. A seed-only or base-only check misses one.
+  const p = picker(new Map(), 977, last, sim.TRACK_DEFAULT);
+  const make = p.ctx.trackMake, first = p.trackOf(977);
+  let second;
+  p.ctx.trackMake = (...args) => {
+    const tr = make(...args);
+    if (p.built.length === 2) return {...tr, form: first.form};
+    if (p.built.length === 3) second = tr;
+    if (p.built.length === 4) return {...second, seed: tr.seed, form: tr.form};
+    return tr;
+  };
+  await p.setShow();
+  assert.equal(new Set(p.maps.map(c => c.track.form % 4)).size, 4);
+  assert.equal(new Set(p.maps.map(c => c.track.quad)).size, 4);
+}
+for (const [planet, profile] of [[0, sim.TRACK_DEFAULT], [last, {len: -5, wid: 7}]]) {
+  const saved = new Map([['scrapSeed', 977]]), p = picker(saved, undefined, planet, profile);
+  await p.setShow();
+  const seeds = p.maps.map(c => +c.dataset.seed);
+  assert.equal(seeds[0], 977);
+  assert.equal(new Set(p.maps.map(c => c.track.form % 4)).size, 4);
+  const builds = p.built.length;
+  assert.ok(builds <= 13);
+  for (const c of p.maps) {
+    assert.equal(p.trackOf(+c.dataset.seed), c.track);
+    await c.onclick();
+    assert.equal(p.ctx.raceSeed, c.track.seed);
+    assert.deepEqual(p.maps.filter(m => m.selected), [c]);
+  }
+  await p.setShow();
+  assert.equal(p.built.length, builds, 'reuse the four circuits when returning to the picker');
+  const restored = picker(saved, undefined, planet, profile);
+  await restored.setShow();
+  assert.deepEqual(restored.maps.map(c => +c.dataset.seed), seeds);
+  assert.ok(restored.maps[3].selected);
+}
+console.log('PASS Single: four distinct families, first selection, cancellation, cache and saved choice');

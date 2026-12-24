@@ -927,8 +927,8 @@ function minesStep(race) {
       cbBasis(C, o);
       const lx = dx * cb00 + dy * cb10 + dz * cb20, ly = dx * cb01 + dy * cb11 + dz * cb21, lz = dx * cb02 + dy * cb12 + dz * cb22;
       if (abs(lx) > d.hx + mr || abs(ly) > d.hy + mr || lz > d.z0 + 0.5 || lz < -1.2) continue;
-      // spikes: spin the car the way it steers, no damage
-      if (kind === 4) { const st = C[o + C_STEER] / MAX_STEER; carClutch(race, i, (st !== 0 ? sign(st) : race.tick & 1 ? 1 : -1) * SPIKE_SPIN * (1 + abs(st)), SPIKE_TIME); continue; }
+      // spikes: spin the car the way it steers, no damage, then vanish
+      if (kind === 4) { const st = C[o + C_STEER] / MAX_STEER; carClutch(race, i, (st !== 0 ? sign(st) : race.tick & 1 ? 1 : -1) * SPIKE_SPIN * (1 + abs(st)), SPIKE_TIME); M[q + M_T] = 0; break; }
       M[q + M_T] = -1;
       if (hurt > 0 && C[o + C_LIFE] > 0) race.onCue?.('mine', i);
       equipmentHit(race, M[q + M_OWN], i, hurt);

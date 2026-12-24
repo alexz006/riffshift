@@ -57,27 +57,6 @@ function terrainCrossJump(tr, turn, gapRun) {
   }
 }
 
-// Match the stock lap after a size change. Extra features are welcome.
-// Each tier outweighs all lower ones (at most four jump slots).
-function terrainLoss(base, tr) {
-  const count = (list, kind) => list.reduce((n, c) => n + (c.kind === kind), 0);
-  const missing = kind => max(0, count(base.cross, kind) - count(tr.cross, kind));
-  let loss = 256 * missing(1) + 32 * missing(2);
-  for (let kind = 0; kind <= TABLE_JUMP; kind++) {
-    const want = base.jumps.filter(([k]) => k === kind).length;
-    if (!want) continue;
-    const have = tr.jumps.filter(([k]) => k === kind).length;
-    loss += (have ? 0 : 6) + max(0, want - have);
-  }
-  return loss;
-}
-
-function terrainReady(tr, alt) {
-  if (tr.planet === 3 && !tr.isl.some(Boolean)) return false;
-  if ((tr.planet === 3 || tr.planet === 4) && tr.jumps.length < 2) return false;
-  return terrainSignature(tr, alt);
-}
-
 function terrainSignature(tr, alt = tr.alt) {
   const has = kind => tr.jumps.some(([k]) => k === kind);
   switch (tr.planet) {
@@ -103,7 +82,7 @@ const TERRAIN = [
     terrainRun(ctx, [0, 4, 0], 18),
   ctx => {
     // Keep both gaps on one shelf. The second feature needs its own free stretch.
-    if (!terrainShelf(ctx, [[ctx.tr.jumps[0][1]]])) terrainRun(ctx, [0, -6, 0], 26);
+    if (!ctx.tr.jumps.length || !terrainShelf(ctx, [[ctx.tr.jumps[0][1]]])) terrainRun(ctx, [0, -6, 0], 26);
     return terrainRun(ctx, [0, 6, -4, 0], 35) || terrainRun(ctx, [0, 5, 0], 22) ||
       terrainRun(ctx, [0, 3, 0], 16);
   },
@@ -155,29 +134,58 @@ function terrainRun({ tr, random, busy, dz, fit }, heights, spacing) {
   return false;
 }
 
-// Measure the finished arc in driving order, after mirroring and resampling.
-// The exit reverses the grade. Keep the start grid and jump envelopes clear.
-function terrainCoaster({ tr, busy, dz, fit }, direction) {
-  for (let i=0; i<tr.n; i++) {
-    if (abs(tr.kap[i]) < .012) continue;
-    const start = i;
-    let angle = 0;
-    while (i<tr.n && tr.kap[i]*sign(tr.kap[start]) > .012) angle += abs(tr.kap[i++])*TRACK_DS;
-    if (abs(angle-PI) > .22) continue;
-    const span = i-start;
-    let free = 0;
-    while (start+free<tr.n && !busy[start+free] && free<2*span) free++;
-    const exit = min(span, free-span);
-    if (exit < 29) return false;
-    const height = direction * min(10, .29 * exit);
-    for (let j=0; j<span; j++) dz[start+j] = height * sstep(0,span,j);
-    for (let j=0; j<exit; j++) dz[i+j] = height * (1-sstep(0,exit,j));
-    return fit() && direction*(tr.pz[i]-tr.pz[start]) >= 4;
+// Put the crest just outside the half-turn. The steep part of the grade
+// then runs through the curve, with the transition on the tangent.
+function coasterCrest(kap, direction) {
+  const n = kap.length;
+  for (let i=0; i<n; i++) {
+    if (abs(kap[i]) < .012 || kap[(i+n-1)%n]*sign(kap[i]) > .012) continue;
+    let angle = 0, j = i;
+    while (j<i+n && kap[j%n]*sign(kap[i]) > .012) angle += abs(kap[j++%n])*TRACK_DS;
+    // A neighbouring, tighter switchback can also turn through 180 degrees.
+    if (abs(angle-PI) <= .22 && abs((j-i)*TRACK_DS - PI*COASTER_RADIUS) < 2*TRACK_DS)
+      return (direction > 0 ? j+10 : i+n-10) % n;
   }
-  return false;
+  return -1;
 }
 
-function terrainApply(tr, seed, gapRun, trailer, style, ridges) {
+// Climb from road level and return to it. Both ends and the summit are
+// tangent to the horizontal. Limit the grade change to 0.46 m / 14 tiles.
+function terrainPeak({ dz, fit }, crest, span) {
+  const blend = 14;
+  for (let j=0; j<span; j++) {
+    const d = min(j,span-j);
+    const ramp = d < blend ? d*d/(2*blend) : d-blend/2;
+    const h = .46 * (2*j <= span ? span-blend-ramp : ramp);
+    dz[crest-j] = dz[crest+j] = h;
+  }
+  return fit();
+}
+
+// Centre a downhill run over a bend. On a second ridge, require a sweeping
+// return and enough room left after placing the grid, jumps and first hill.
+function terrainRidge(ctx, minAngle = 0, maxSpan = 52) {
+  const {tr, busy} = ctx;
+  let crest, span = 0, best = 0;
+  for (let i=0; i<tr.n;) {
+    if (busy[i]) { i++; continue; }
+    const start = i;
+    while (i<tr.n && !busy[i]) i++;
+    const margin = min(52, floor((i-start)/2));
+    if (margin < 36) continue;
+    for (let at=start+margin; at<=i-margin; at++) {
+      const width = min(maxSpan, at-start, i-at);
+      let angle = 0;
+      for (let j=at+7; j<at+width-7; j++) angle += tr.kap[j]*TRACK_DS;
+      if (abs(angle) < minAngle) continue;
+      const score = width + 5*abs(angle);
+      if (score > best) { crest = at; span = width; best = score; }
+    }
+  }
+  return span && terrainPeak(ctx,crest,span);
+}
+
+function terrainApply(tr, seed, gapRun, trailer, style, ridges, hill) {
   const build = TERRAIN[tr.planet];
   if (!build) return;
   const { n, px, py, pz } = tr, state = new Int32Array([seed ^ 0x4ab79d13]);
@@ -231,24 +239,31 @@ function terrainApply(tr, seed, gapRun, trailer, style, ridges) {
     return accepted;
   }
   const ctx = { tr, seed, random, wrap, busy, dz, fit };
-  if (style?.coaster) {
-    if (!terrainCoaster(ctx, style.coaster)) return false;
-    // Leave the return intact and add a gentler roll on the opposite leg.
-    terrainRun(ctx, [0,5,-4,0], 40);
+  if (hill) {
+    if (!terrainPeak(ctx,hill.crest,hill.span)) return false;
+    if (tr.n < 330 || !terrainRidge(ctx, .75*PI)) terrainRun(ctx, [0,5,-4,0], 40);
     return true;
   }
-  if (style?.waves) return style.waves > 0
-    ? terrainRun(ctx, [0,6,-6,6,-6,6,0], 44)
-    : terrainRun(ctx, [0,-5,5,-5,5,-5,0], 42);
+  if (style?.waves) {
+    const raised = terrainRidge(ctx);
+    const waves = style.waves > 0 ? [0,6,-6,6,-6,6,0] : [0,-5,5,-5,5,-5,0];
+    if (terrainRun(ctx, waves, 44) || terrainRun(ctx, [0,6,-6,0], 36) || raised) return;
+  }
   if (!trailer && tr.planet === 0) {
     if (terrainRun(ctx, seed & 1 ? [0, 3, -3, 0] : [0, 4, 0], 32)) return;
   }
   if (!trailer && tr.planet === 5) {
-    if (terrainShelf(ctx, [[tr.jumps[0][1]]], true)) {
+    if (tr.jumps.length && terrainShelf(ctx, [[tr.jumps[0][1]]], true)) {
       terrainRun(ctx, [0, -8, 0], 32);
       return;
     }
     if (terrainRun(ctx, [0, -10, 4, 0], 43)) return;
+  }
+  // NHX: put the ridge on a hairpin or on a pair of turns. Keep the low hills on compact layouts.
+  // Do not move a filler hill into the approach to a launch.
+  if (style && tr.planet === 4 && terrainRidge(ctx, 0, 68)) {
+    terrainRidge(ctx, .75*PI);
+    return;
   }
   build(ctx);
   if (ridges) {

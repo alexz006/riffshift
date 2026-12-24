@@ -156,15 +156,22 @@ const raceCarOn = (t, p) => t !== MUSTANG && carOn(t, p);
 const localCar = v => { const t = clamp(v | 0, 0, CAR_TYPES.length - 1); return t === MUSTANG ? 0 : t; };
 const raceCars = p => CAR_ORDER.filter(t => raceCarOn(t, p));
 const campSeed = () => (Math.imul(camp.salt ^ (camp.planet * 97 + camp.ps[camp.planet] * 13 + camp.track + 1), 0x9e3779b1) >>> 1) || 1;
-// Continue the shuffled order across both divisions.
+// Each block visits all four families. Recreate it from the save, including
+// the previous block's last family at the division boundary.
 function campForm() {
-  const order = [0,1,2,3,4,5];
-  const state = new Int32Array([camp.salt ^ Math.imul(camp.planet+1, 0x9e3779b1)]);
-  for (let i=order.length-1;i>0;i--) {
-    const j = floor(rngStep(state,0)*(i+1));
-    [order[i],order[j]] = [order[j],order[i]];
+  const race = camp.ps[camp.planet] * CAMP_RACES + camp.track, block = floor(race / 4);
+  const salt = camp.salt ^ Math.imul(camp.planet + 1, 0x9e3779b1);
+  const state = new Int32Array([salt]), order = [0, 1, 2, 3];
+  for (let b = 0; b <= block; b++) {
+    const last = order[3];
+    for (let i = 3; i > 0; i--) {
+      const j = floor(rngStep(state, 0) * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    if (b && order[0] === last) [order[0], order[1]] = [order[1], order[0]];
   }
-  return order[(camp.ps[camp.planet]*CAMP_RACES + camp.track) % order.length];
+  const family = order[race % 4], variant = (floor(hash2(salt, family) * 3) + block) % 3;
+  return family + 4 * variant;
 }
 
 let lastCircuit;
@@ -172,18 +179,21 @@ function campCircuitSeed() {
   const base = campSeed(), form = campForm(), division = camp.ps[camp.planet];
   const key = [camp.planet,division,base,form,trackOffsets.len,trackOffsets.wid].join(':');
   if (lastCircuit?.key === key) return lastCircuit.seed;
-  // Preview and race share the first seed that fits the requested family.
-  let attempts = 0;
-  for (let k=0; k<192 && attempts<6; k++) {
+  // A short circuit may fit another layout. Prefer an exact match, keeping
+  // the first playable member of the family in reserve.
+  let attempts = 0, match;
+  for (let k = 0; k < 192 && attempts < 9; k++) {
     const seed = (base + Math.imul(k, 0x45d9f3b)) & 0x7fffffff;
-    if (!seed || shapeIndex(seed) !== form) continue;
+    const wanted = shapeIndex(seed);
+    if (!seed || wanted % 4 !== form % 4 || (attempts < 6 && wanted !== form)) continue;
     attempts++;
-    if (trackOf(seed,division,trackOffsets,true)?.form === form) {
-      lastCircuit = {key,seed};
-      return seed;
-    }
+    const actual = trackOf(seed, division).form;
+    if (actual === form) { match = seed; break; }
+    if (actual % 4 === form % 4) match ??= seed;
+    if (attempts >= 6 && match !== undefined) break;
   }
-  return base;
+  lastCircuit = {key, seed: match ?? base};
+  return lastCircuit.seed;
 }
 // Swap comparable cars per race, keeping division equipment and the boss:
 // one Mantix on the opening planet, a rotating Havex slot on Infernox.

@@ -60,10 +60,10 @@ for (const dir of [1, -1]) {
   C[S.C_PX] = M[at + S.M_X]; C[S.C_PY] = M[at + S.M_X + 1];
   C[S.C_PZ] = M[at + S.M_X + 2] + race.desc[0].restZ; C[S.C_VZ] = 0;
   S.raceStep(race, btn, steer);
-  const gone = M[at + S.M_T] > 0 && M[at + S.M_K] === 4, held = C[S.C_CLUTCH] > S.SPIKE_TIME - 0.05; // spikes stay
+  const gone = M[at + S.M_T] === 0, held = C[S.C_CLUTCH] > S.SPIKE_TIME - 0.05;
   steer[0] = -dir * 127; for (let i = 0; i < 27; i++) S.raceStep(race, btn, steer); // opposite steer, no response
   let dy = yawOf(C) - y0; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); steer[0] = 0;
-  check('spikes, the wheel to the ' + (dir > 0 ? 'left' : 'right') + ': no armour lost, the spikes still there, the car turned that way, the wheel dead for ' + S.SPIKE_TIME + ' s', gone && held && C[S.C_LIFE] === life0 && dy * dir > 0.1, 'turned ' + (dy * 57.3).toFixed(0) + ' deg');
+  check('spikes, the wheel to the ' + (dir > 0 ? 'left' : 'right') + ': no armour lost, the spikes gone, the car turned that way, the wheel dead for ' + S.SPIKE_TIME + ' s', gone && held && C[S.C_LIFE] === life0 && dy * dir > 0.1, 'turned ' + (dy * 57.3).toFixed(0) + ' deg');
 }
 // ---- skimmer mine: splits into four small ones after 1 s
 {

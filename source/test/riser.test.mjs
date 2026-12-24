@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import * as S from '../../server/sim.mjs';
 
-const seed = 803570359, track = S.trackMake(seed, 4, 1, { len: -5, wid: 7 });
+// A short, wide Fogmire circuit with a broken bridge and a lower landing.
+const seed = 4885, track = S.trackMake(seed, 2, 1, { len: -5, wid: 7 });
 const k = track.under.findIndex((below, i) => below && (track.gap[i] & 4));
-assert.equal(k, 163);
+assert.ok(k > 0 && track.jumps.some(([kind, at]) => kind === 4 && at + S.BRK_UP === k));
 const dx = track.dx[k], dy = track.dy[k];
 for (const type of [0, 3]) for (const speed of [-12, -42, 30]) {
   const race = S.raceMake({ track, cars: 1, seed, desc: [{ type }], bots: [0] });

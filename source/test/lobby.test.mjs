@@ -265,22 +265,43 @@ o.net.close();
   await host.wait('start');
   await o.done([runner, host]); o.net.close();
 }
-// Compare the worker and the client's simulation for every network circuit.
+// Exercise the real pool through both draws, overriding only the random index.
 {
+  let index = 0, size;
+  const o = setup({tracks: undefined, rint: n => { size = n; return index % n; }});
+  await o.start();
+  const host = await o.player('Pool host'), quick = await o.player('Pool racer');
+  const picks = [];
+  let valid = true;
+  for (let form = 0; form < 12; form++) for (let planet = 0; planet < S.PLANETS.length; planet++) {
+    index = form;
+    host.send({t: picks.length ? 'set' : 'create', planet});
+    const room = await host.wait('room');
+    if (size !== 12 || room.planet !== planet || S.shapeIndex(room.seed) !== form) valid = false;
+    index = 12 * planet + form;
+    quick.send({t:'quick', own:true, leave:true});
+    const draw = await quick.wait('room');
+    if (size !== 72 || draw.planet !== planet || draw.seed !== room.seed) valid = false;
+    picks.push({planet, seed:room.seed, form});
+  }
+  check(valid && picks.length === 72, 'Quick Race and fixed-planet rooms draw the same twelve layouts per planet');
+  await o.done([host, quick]); o.net.close();
+
+  // Compare the worker and the client's simulation for every network circuit.
   const cache = circuitCache(2, LIMITS.load);
   try {
-    const first = await cache.get({planet:0, seed:20261207}, S.TRACK_DEFAULT);
+    const first = await cache.get(picks[0], S.TRACK_DEFAULT);
     const race = S.raceMake({track:first, cars:1});
     let matches = true;
-    for (let planet = 0; planet < S.PLANETS.length; planet++) for (const seed of [20261207, 977, 31337]) {
-      for (const settings of [S.TRACK_DEFAULT, {len:0, wid:0}, {len:3, wid:-2}]) {
+    for (const {planet, seed, form} of picks) {
+      for (const settings of [S.TRACK_DEFAULT, {len:-5, wid:7}, {len:3, wid:-2}]) {
         const tr = await cache.get({planet, seed}, settings);
-        if (tr.hash !== S.trackMake(seed, planet, 1, settings).hash) matches = false;
+        if (tr.fallback || tr.form !== form || tr.hash !== S.trackMake(seed, planet, 1, settings).hash) matches = false;
       }
     }
-    check(matches && cache.size === 32, 'all 54 circuit hashes match and the cache stays bounded');
+    check(matches && cache.size === 32, 'all 216 circuit layouts and hashes match and the cache stays bounded');
     S.raceStep(race, [0], [0]);
-    check(race.track === first && first !== await cache.get({planet:0, seed:20261207}, S.TRACK_DEFAULT), 'eviction keeps the active circuit usable');
+    check(race.track === first && first !== await cache.get(picks[0], S.TRACK_DEFAULT), 'eviction keeps the active circuit usable');
     const pick = {planet: 5, seed: 31337}, settings = {len:-1, wid:1};
     const [a, b] = await Promise.all([cache.get(pick, settings), cache.get(pick, settings)]);
     check(a === b && b === await cache.get(pick, settings), 'rooms share a pending build and its cached result');

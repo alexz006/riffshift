@@ -83,7 +83,10 @@ for (const seed of [20261207, 7, 1234]) {
 }
 // A floor higher than the rail: the rail holds the tyres at a low speed into it, at a high one they mount it and the car goes over.
 {
-  const track = S.trackMake(2442, 5, 1, S.TRACK_DEFAULT), at = 50, top = track.pz[at] + S.trackWallHeight(track);
+  // Use a level straight so a single fixed rail height applies to every contact.
+  const track = S.trackMake(977, 5, 1, S.TRACK_DEFAULT), at = 343, top = track.pz[at] + S.trackWallHeight(track);
+  check('rail test uses a level straight', track.pz.slice(at-2,at+12).every((z,i) =>
+    Math.abs(z-track.pz[at]) < .05 && Math.abs(track.kap[at-2+i]) < .0001));
   const cross = (type, speed, deg, side, gas) => {
     const race = S.raceMake({track, cars:1, desc:[{type}]}), C = race.cars, d = race.desc[0];
     const angle = Math.atan2(track.dy[at], track.dx[at]) + side*deg*Math.PI/180;

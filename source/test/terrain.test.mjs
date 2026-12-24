@@ -10,7 +10,7 @@ const original = [
   [277387668,2447263787,4237260916],[2191621776,582557563,709297496],
   [3729816513,2653144883,107923821],[2362970549,2392825343,2864298377],
 ];
-// Live circuits, B/A per stage, including the three network seeds.
+// Untuned circuits establish the exact length for each seed, B/A per stage.
 const live = [
   [987529838,2254712866,327530532,1736967256],
   [1426818980,3484093425,319421883,1027202782],
@@ -30,9 +30,10 @@ live.forEach((hashes, i) => assert.deepEqual(
 // Frame.pads has eight entries shared by both directions.
 for (const stage of S.STAGES) assert.ok(stage.pads + stage.back <= 8);
 
-// The trailer is cut to these exact tracks and item positions.
-assert.deepEqual([0,4,5].map(p => S.trackMake(901+p, p, p&1, {trailer:true}).hash),
-  [604545392, 3801995162, 1683850888]);
+// The last trailer race uses the untuned Infernox track, unlike the first five.
+assert.deepEqual([0,1,2,3,4,5].map(p => S.trackMake(901+p, p, p&1, {trailer:true}).hash),
+  [604545392, 1312909335, 2618319209, 1634328707, 3801995162, 1683850888]);
+assert.equal(S.trackMake(803570359,5,1).hash,479373057);
 const builders = S.TERRAIN.slice();
 try {
   S.TERRAIN.length = 0;
@@ -150,8 +151,7 @@ for (let p = 0; p < builders.length; p++) {
 
 // Drive across a junction at race speed. Both cars must clear the ramp,
 // cross the other lane in the air and regain wheel contact on their own road.
-{
-  const track = S.trackMake(9770, 3);
+for (const track of [S.trackMake(9770,3), S.trackMake(977,3,1,{len:3,wid:2})]) {
   const [, at] = track.jumps.find(([, j]) => track.cross.some(c => [c.a,c.b].includes(j+13)));
   for (const type of [0, 8]) {
     const r = S.raceMake({track, cars:1, items:false, desc:[S.netDesc(type)]});
@@ -172,8 +172,8 @@ for (let p = 0; p < builders.length; p++) {
     }
     assert.ok(flew && landed);
   }
-  console.log('PASS crossing take-off and landing');
 }
+console.log('PASS crossing take-off and landing on untuned and tuned circuits');
 
 // The return point can precede both launches in a paired gap.
 for (let p = 2; p < S.STAGES.length; p++) for (const division of [0, 1]) {
@@ -229,78 +229,115 @@ for (const seed of [15632, 37126]) {
 }
 console.log('PASS narrow road leaves room to bypass reverse arrows');
 
-// Match features, not positions. Each shorter lap uses new landing zones.
-for (const division of [0, 1]) {
-  for (const len of [-2, -1]) for (const wid of [-2, 0, 2]) {
-    const t = S.trackMake(480061753, 1, division, {len, wid});
-    assert.ok(t.jumps.some(([k]) => k === S.TABLE_JUMP), 'short second stage retains table');
-  }
-  // These specific outlines are regression fixtures for the classic fallback.
-  for (const [seed, p, profile] of [
-    [572976931, 4, {wid:2}], [3910, 4, {len:3}], [263259671, 4, {len:-2}], [480061753, 3, {len:-2}]
-  ]) {
-    const stock = S.trackClassic(seed, p, division), t = S.trackClassic(seed, p, division, profile);
-    const remaining = t.jumps.map(([k]) => k);
-    for (const [kind] of stock.jumps) {
-      assert.ok(remaining.includes(kind), 'missing launch ' + [seed, p, kind]);
-      remaining.splice(remaining.indexOf(kind), 1);
+// The same Infernox outline can fit a pair, one gap, or only a ramp.
+// Start from rest at the actual return point, keep the throttle open and use no boost.
+const gapStarts = t => t.jumps.filter(([kind])=>kind===3).map(([,at])=>at);
+function driveGap(track, type, slow = false) {
+  const starts = gapStarts(track);
+  const from = track.back[starts[0]], n = track.n;
+  const r = S.raceMake({track, seed:track.seed, cars:1, laps:3, items:false, desc:[{type}]});
+  const C = r.cars, keys = [0,0];
+  S.carPlace(r,0,from,0,0);
+  r.tick = S.RACE_COUNT+1;
+  let fell = false, airborne = false, next = 0;
+  r.onFall = () => { fell=true; };
+  for (let t=0;t<1500;t++) {
+    S.pilotKeys(r,0,keys);
+    const speed = Math.hypot(C[S.C_VX],C[S.C_VY]);
+    S.raceStep(r,[slow && speed>12 ? 0 : keys[0]&S.IN_ACCEL],[keys[1]]);
+    if (fell) return (C[S.C_HINT]-from+n)%n<3 ? 'restored' : 'lost';
+    const dist = (C[S.C_HINT]-starts[next]+n)%n, end = S.GAP_UP+track.hole;
+    if (!(C[S.C_FLAGS]&1) && dist>=S.GAP_UP-2 && dist<=end) airborne=true;
+    if (airborne && dist>end && dist<=end+S.JUMP_LAND && (C[S.C_FLAGS]&1)) {
+      if (++next===starts.length) return 'landed';
+      airborne=false;
     }
-    assert.ok(S.terrainSignature(t));
   }
-  const fork = S.trackClassic(77429315, 3, division, {len:-2});
-  assert.ok(fork.isl.some(Boolean) && fork.jumps.length >= 2);
-  assert.equal(fork.cross.filter(c => c.kind === 2).length, 2);
+  return 'timeout';
 }
-const shortFinal = S.trackClassic(92915178, 5, 1, {len:-1});
-assert.ok(shortFinal.cross.some(c => c.kind === 2));
-assert.ok(shortFinal.jumps.some(([k]) => k === S.TABLE_JUMP));
-assert.equal(shortFinal.jumps.filter(([k]) => k === 3).length, 2);
-console.log('PASS tuned laps retain stock crossings and launch types');
+for (const [len,want] of [[-3,2],[-4,1],[-5,0]]) {
+  const t = S.trackMake(12701,5,1,{len,wid:7}), starts = gapStarts(t);
+  assert.equal(t.form,S.shapeIndex(t.seed));
+  assert.equal(starts.length,want);
+  assert.equal(t.gap.filter(g=>g&4).length,want*t.hole);
+  assert.ok(gapStarts(S.trackMake(t.seed,5,0,{len,wid:7})).length<=1);
+  if (!want) {
+    assert.ok(t.back.every((from,j)=>from===j));
+    assert.ok(t.jumps.some(([k])=>k===0));
+    continue;
+  }
+  const from = (starts[0]+t.n-S.STAGES[5].gapRun)%t.n;
+  for (const at of starts) assert.equal(t.back[at],from);
+  if (want===2) assert.equal((starts[1]-starts[0]+t.n)%t.n,S.STAGES[5].gapPair);
+  for (const type of S.CAR_ORDER) assert.equal(driveGap(t,type),'landed','gap launch '+[type,len]);
+  assert.equal(driveGap(t,0,true),'restored');
+}
+console.log('PASS paired, single and omitted gaps, landing and recovery');
 
-// A reverse arrow must leave a passing lane if it sends cars back into a hazard.
-// Include both placement orders: straights after spills, bends before spills.
-for (const [seed, p] of [[5862, 3], [977, 4], [977, 5]]) {
-  const t = S.trackClassic(seed, p, 1, {len:3, wid:2}), a = t.items;
+// Both placement orders: straights after spills, bends before spills.
+for (const [seed,p,len,wid] of [[5862,3,-2,2],[977,4,2,-2],[977,5,-5,7]]) {
+  const t = S.trackMake(seed,p,1,{len,wid}), a = t.items;
   let pairs = 0;
-  for (let i = 0; i < a.length; i += S.ITEM_N) if (a[i] === S.IT_BACK) {
-    for (let j = 0; j < a.length; j += S.ITEM_N) {
-      if (![S.IT_OIL, S.IT_SLOW, S.IT_MINE].includes(a[j])) continue;
-      if ((a[i + S.IT_TILE] - a[j + S.IT_TILE] + t.n) % t.n > 12) continue;
-      assert.ok(Math.abs(a[i + S.IT_SIDE]) >= 2.5);
+  for (let i=0;i<a.length;i+=S.ITEM_N) if (a[i]===S.IT_BACK) {
+    for (let j=0;j<a.length;j+=S.ITEM_N) {
+      if (![S.IT_OIL,S.IT_SLOW,S.IT_MINE].includes(a[j])) continue;
+      if ((a[i+S.IT_TILE]-a[j+S.IT_TILE]+t.n)%t.n>12) continue;
+      assert.ok(Math.abs(a[i+S.IT_SIDE])>=2.5);
       pairs++;
     }
   }
-  assert.ok(pairs > 0);
+  assert.ok(pairs>0,'reverse arrow following a hazard on stage '+(p+1));
 }
 console.log('PASS tuned reverse arrows leave room after hazards');
 
-assert.deepEqual(S.TRACK_DEFAULT, {len:-2, wid:2});
-for (const seed of [15485863, 851722465, 31337]) for (const division of [0, 1]) {
-  const base = S.trackMake(seed, 5, division);
-  const t = S.trackMake(seed, 5, division, S.TRACK_DEFAULT);
-  assert.ok(Math.abs(t.len - base.len * .8) < 1e-6);
-  assert.ok(t.w.includes(10) && S.terrainSignature(t));
-  assert.equal(t.jumps.filter(([k]) => k === 3).length, division + 1);
+assert.deepEqual(S.TRACK_DEFAULT,{len:-2,wid:2});
+for (const seed of [15485863,851722465,31337]) for (const division of [0,1]) {
+  const base = S.trackMake(seed,5,division);
+  const t = S.trackMake(seed,5,division,S.TRACK_DEFAULT);
+  assert.ok(Math.abs(t.len-base.len*.8)<1e-6);
+  assert.ok(t.w.includes(10));
+  assert.equal(t.form,S.shapeIndex(seed));
+  assert.equal(gapStarts(t).length,1);
 }
 console.log('PASS default profile on the final stage');
 
-for (const division of [0, 1]) {
-  const base = S.trackMake(13017, 1, division);
-  const t = S.trackClassic(13017, 1, division, S.TRACK_DEFAULT);
-  assert.ok(Math.abs(t.len - base.len * .8) < 1e-6);
-  assert.ok(S.terrainSignature(t) && t.jumps.some(([k]) => k === S.TABLE_JUMP));
-  assert.ok((t.outline - 13017) / 7919 < 300, 'short second stage avoids excessive retries');
-}
-console.log('PASS short second-stage grid fallback');
-// Wider and shorter laps: built from every seed, complete, never longer than the default lap.
-for (let p = 0; p < S.STAGES.length; p++) for (const division of [0, 1]) for (const seed of [977, 10747, 12701]) {
-  const stock = S.trackMake(seed, p, division, S.TRACK_DEFAULT);
-  for (const [len, wid] of [[-5, 7], [-4, 4], [-3, 2], [-2, 7], [-5, -2]]) {
-    const t = S.trackMake(seed, p, division, {len, wid});
-    assert.deepEqual(t.tuning, {len, wid});
-    assert.ok(S.terrainReady(t, t.alt), `stage ${p} seed ${seed} len ${len} wid ${wid}`);
-    assert.ok(t.len <= stock.len * 1.001);
-    if (p === 5) assert.ok(t.cross.filter(c => c.kind === 1).length >= 2);
+// A shorter circuit may change variant or omit obstacles. Check the actual length,
+// width and family, including cases with no room for a fork or a launch.
+let forks = 0, plain = 0;
+for (let p=0;p<S.STAGES.length;p++) for (const division of [0,1]) for (const seed of [977,1954,10747,12701]) {
+  const base = S.trackMake(seed,p,division);
+  for (const [len,wid] of [[-5,7],[-4,4],[-3,2],[-2,7],[-5,-2]]) {
+    const t = S.trackMake(seed,p,division,{len,wid}), id = [p,division,seed,len,wid].join('/');
+    assert.deepEqual(t.tuning,{len,wid});
+    assert.equal(t.form%4,S.shapeIndex(seed)%4,'family '+id);
+    assert.ok(Math.abs(t.len-base.len*.8*(1+(len+2)*.1))<1e-6,'length '+id);
+    assert.ok(t.w.includes(S.TRACK_HW+wid),'width '+id);
+    assert.ok(t.w.every((w,i)=>w>=5.2 && (!t.isl[i] || w-t.isl[i]>=8)),id);
+    if (t.isl.some(Boolean)) {
+      assert.equal(p,3,id);
+      forks++;
+    } else if (p===3) plain++;
+    assert.ok(S.jumpSlots(t)<=4,id);
+    for (const [kind,at] of t.jumps) {
+      const first = kind===3 ? -((at-t.back[at]+t.n)%t.n) : 0;
+      let bend = 0;
+      for (let j=first;j<=S.jumpSpan(t,kind)+S.JUMP_LAND+(kind===4 ? 4 : 0);j++) {
+        const k = (at+j+t.n)%t.n;
+        bend += Math.abs(t.kap[k])*t.dl[k];
+      }
+      assert.ok(bend<=.051,'unsafe approach or landing '+id);
+    }
   }
 }
-console.log('Wider and shorter laps passed');
+assert.ok(forks>0 && plain>0,'fork only when there is room on NeoMojara');
+
+// These seeds used to escape from a D loop into a plain A outline at minimum length.
+for (const [p,seeds] of [[3,[6839,26379]],[4,[7816,19540]],[5,[7816,13678,20517]]]) {
+  for (const seed of seeds) for (const division of [0,1]) {
+    const t = S.trackMake(seed,p,division,{len:-5,wid:7});
+    assert.equal(t.form%4,3,'lost loop '+[p,division,seed]);
+    assert.ok(Math.abs(t.len-S.trackMake(seed,p,division).len*.56)<1e-6);
+    assert.ok(t.w.includes(15));
+  }
+}
+console.log('PASS shorter and wider tracks retain the requested dimensions and family');

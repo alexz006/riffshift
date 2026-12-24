@@ -111,12 +111,7 @@ function trackGrid(P, R2) {
     return pn === pinch;
   };
   const T = P.type; let want = 0, parts = 1;
-  if (P.compact) {
-    // Two loops meeting at one corner, with a long side for the double gap.
-    const a = ri(4, 6), b = ri(1, 2);
-    fill(2, 3, a, b);
-    fill(2 + a, 3 + b, ri(1, 2), ri(1, 2));
-  } else if (T === 1) {
+  if (T === 1) {
     const alt = R2() < 0.5, m = alt ? ri(3, 5 + P.more) : 2 * ri(2, 3) - 1, x0 = (N - m) >> 1, y0 = 6;
     for (let c = 0; c < m; c++) { cell[y0 * N + x0 + c] = 1; if (alt || !(c & 1)) { const h = ri(1, 3), up = alt && c & 1 ? -1 : 1; for (let e = 1; e <= h; e++) cell[(y0 + up * e) * N + x0 + c] = 1; } }
     if (!ok(1, 0)) return null;
@@ -187,84 +182,33 @@ function trackGrid(P, R2) {
 }
 
 const TRACK_DEFAULT = { len: -2, wid: 2 }, TRACK_LIMITS = { len: [-5, 3], wid: [-2, 7] };
-function trackMake(seed, planet = 0, division = 1, profile = {}, primaryOnly = false) {
+function trackMake(seed, planet = 0, division = 1, profile = {}) {
   const pl = clamp(planet | 0, 0, PLANETS.length - 1), s = seed | 0;
-  if (profile.len != null && !profile.trailer) {
-    const base = trackClassic(s, pl, division);
-    const slot = clamp(profile.len | 0, ...TRACK_LIMITS.len), wid = clamp(profile.wid | 0, ...TRACK_LIMITS.wid);
-    // A lap below the default length grows by steps until it keeps its features.
-    for (let step = slot; ; step++) {
-      const target = base.len * (.8 + (step - TRACK_DEFAULT.len) * .08);
-      const form = trackForm(s, pl, division, target, wid, primaryOnly, step < TRACK_DEFAULT.len);
-      if (form) return trackFinish(form, seed, form.alt, {len:slot, wid});
-      if (primaryOnly) return null;
-      if (step >= TRACK_DEFAULT.len) break;
-    }
-    if (slot < TRACK_DEFAULT.len) {
-      const tr = trackClassic(seed, pl, division, {...profile, len: TRACK_DEFAULT.len});
-      tr.tuning = {len:slot, wid};
-      return tr;
-    }
-  }
-  return trackClassic(seed, pl, division, profile);
+  if (profile.trailer || (profile.len == null && !profile.wid)) return trackClassic(seed, pl, division, profile);
+  const base = trackClassic(s, pl, division);
+  const wid = clamp(profile.wid | 0, ...TRACK_LIMITS.wid);
+  const len = clamp(profile.len | 0, ...TRACK_LIMITS.len);
+  const target = profile.len == null ? base.len : base.len * (.8 + (len - TRACK_DEFAULT.len) * .08);
+  const form = trackForm(s, pl, division, target, wid);
+  return trackFinish(form, seed, false, profile.len == null ? {wid} : {len,wid});
 }
 
-// The unmodified lap is the distance reference, trailer and emergency fallback.
+// Untuned circuits provide the measured lap length and the fixed trailer geometry.
 function trackClassic(seed, pl, division, profile = {}) {
-  let tr = null, s = seed | 0;
-  // Saved and network slots -2..3 represent 0..50% above the 80% default.
-  // An omitted slot still selects the original circuit (e.g. the trailer).
-  const slot = clamp(profile.len | 0, -2, 3);
-  const len = profile.len == null ? 0 : (slot - TRACK_DEFAULT.len) * 8 - 20;
-  const wid = clamp(profile.wid | 0, ...TRACK_LIMITS.wid);
-  // Measure the actual default lap for this seed, including outline retries.
-  const base = len || wid ? trackMake(seed, pl, division) : null;
-  const shape = base ? {
-    target: base.len * (1 + len / 100), delta: base.len * (len / 10) / 10, width: wid,
-    crossings: base.cross, pair: base.jumps.some(([k]) => k === 1)
-  } : profile;
-  const featured = TERRAIN[pl] && !profile.trailer;
-  // Choose the event once per race, independently of outline retries.
+  const s = seed | 0, featured = TERRAIN[pl] && !profile.trailer;
   const alt = !!(featured && (s & (pl === 1 ? 1 : pl === 2 ? 2 : pl === 5 ? 8 : 0)));
-  const incomplete = 4096; // greater than all optional losses combined
-  let valid = 0, selected = alt, best = Infinity, stop = 3000;
-  const tune = base && featured && (len !== 0 || wid > 0);
-  for (let k = base ? -1 : 0; k < stop; k++) {
-    const candidate = k < 0 ? base.outline : (s + Math.imul(k, 7919)) | 0;
-    // Only the slanted block can carry the third stage over itself.
+  let tr = null, valid = 0;
+  for (let k=0; k<3000; k++) {
+    const candidate = (s + Math.imul(k, 7919)) | 0;
     if (featured && pl === 2 && !alt && k < 1000 && planetAt(pl, candidate, division).type !== 2) continue;
-    // Once we have a fallback, favour shapes that can restore crossings.
-    if (tune && best < incomplete && base.cross.length && pl < 5 &&
-        !planetAt(pl, candidate, division).gx[1]) continue;
-    // On constrained laps trade the optional drop for the table, or
-    // use twin crests where the long table cannot follow both gaps.
-    const variant = len < 0 && valid >= 6 && pl === 1 ? true :
-      base && valid >= 6 && pl === 5 ? false : alt;
-    // Stretch the original outline before resizing the procedural grid.
-    const layout = k < 0 && !len ? { width: shape.width } :
-      k < 0 && len > 0 ? { ...shape, delta: 0 } : shape;
-    const compact = k % 3 !== 0 && ((pl === 5 && (len === -20 && k >= 8 || len === -12 && k >= 100)) ||
-      (pl === 1 && len === -20 && k >= 100));
-    const t = trackTry(candidate, pl, division, s, compact ? { ...layout, compact } : layout, variant);
+    const t = trackTry(candidate, pl, division, s, profile, alt);
     if (!t) continue;
-    if (tune) {
-      // Rank only complete, safe outlines. Usable laps and raw retries after a match have limits.
-      // On a very short third stage the broken bridge can replace the overpass.
-      const useAlt = variant || (pl === 2 && k >= 1000 && !t.cross.length);
-      const ready = terrainReady(t, useAlt);
-      const loss = terrainLoss(base, t) + (ready ? 0 : incomplete);
-      if (loss < best) { best = loss; tr = t; selected = useAlt; }
-      if (!loss) break;
-      if (ready) stop = min(stop, k + (pl === 5 ? 33 : 257));
-      if (++valid >= (best >= incomplete ? 48 : 16)) break;
-      continue;
-    }
     tr ??= t;
-    if (!featured || terrainSignature(t, variant)) { tr = t; selected = variant; break; }
+    if (!featured || terrainSignature(t, alt)) { tr = t; break; }
     if (++valid >= 12) break;
   }
   if (!tr) throw new Error('no track for seed ' + seed);
-  return trackFinish(tr, seed, selected, base && (profile.len == null ? { wid } : { len: slot, wid }));
+  return trackFinish(tr, seed, alt);
 }
 
 function trackFinish(tr, seed, selected, tuning) {
@@ -279,40 +223,56 @@ function trackFinish(tr, seed, selected, tuning) {
   return tr;
 }
 
-function trackForm(seed, pl, division, target, width, primaryOnly, near) {
-  const first = shapeIndex(seed), dir = seed & 64 ? 1 : -1;
-  const run = [0, 260, 283, 282, 314, division ? 448 : 318][pl];
-  for (let i=0; i<(primaryOnly ? 1 : 6); i++) {
-    const index = (first + dir*i + 6) % 6;
-    const plan = SHAPE_ROWS[pl][index], style = shapeStyle(pl,index);
-    // A short lap gives a crossing shape of the fourth stage three times the attempts.
-    const attempts = style.attempts * (near && pl === 3 && plan.nx ? 3 : 1);
-    for (let k=0; k<attempts; k++) {
-      const candidate = (seed + Math.imul(1+k+index*11,7919)) | 0;
-      const alt = pl === 1 ? !!(seed & 1) || k >= 3 : pl === 2 ? !!(seed & 2) && k < 5 : pl === 5 && !!(seed & 8) && k < 11;
-      const tight = k >= (pl === 5 ? 9 : 5);
-      const t = trackTry(candidate, pl, division, seed, {plan,style,target,width,run,tight,near,preferBend:style.classicBends && k < 2}, alt);
-      if (!t || !terrainReady(t,alt)) continue;
-      // Keep total steering below nine quarter turns, including the new bends.
-      if (style.classicBends && t.kap.reduce((sum,v,j) => sum + abs(v)*t.dl[j],0) >= 9*PI/2) continue;
+// Try the requested variant, then its two siblings. An obstacle never
+// displaces a safe outline. Keep the best placement on that outline.
+function trackForm(seed, pl, division, target, width) {
+  const first = shapeIndex(seed), family = first % 4;
+  const dir = seed & 64 ? 1 : -1;
+  const compact = family === 3 && SHORT_SPECIALS[pl];
+  for (let v=0; v<(compact ? 4 : 3); v++) {
+    const index = v === 3 ? compact.index : family + 4*((floor(first/4)+dir*v+3)%3);
+    const plan = v === 3 ? compact.plan : SHAPE_ROWS[pl][index];
+    const pair = plan.pair && division === 1;
+    const gap = plan.jumps.includes(3);
+    const run = gap ? [0,0,226,234,278,282][pl] : plan.table ? 184 : plan.jumps.includes(4) ? 160 : 112;
+    const intro = division && INTRO_ITEM[STAGES[pl].intro];
+    let best = Infinity, chosen;
+    for (let k=0; k<12; k++) {
+      const candidate = (seed + Math.imul(1+k+index*13,7919)) | 0;
+      const tight = k >= 6 || v === 3;
+      const reserve = k === 0 || k === 4 || k === 7 ? 0 :
+        k <= 3 && pair ? run + STAGES[pl].gapPair * TRACK_DS : k < 7 ? run : 112;
+      const t = trackTry(candidate,pl,division,seed,{plan,target,width,run:reserve,tight,bends:plan.bends && k < 3});
+      if (!t) continue;
       if (t.uz.some((z,j) => {
         const grade = abs(z - t.uz[(j+1)%t.n]) / t.dl[j];
         if (grade <= .120001) return false;
         return grade > .2 || !t.cross.some(c => c.kind === 1 &&
           [c.a,c.b].some(k => min(abs(j-k), t.n-abs(j-k)) <= 26));
       })) continue;
-      const bridges = t.cross.filter(c => c.kind === 1).length;
-      if (t.cross.length - bridges > 2 || (pl === 5 && bridges < 2)) continue;
       if (pl >= 4) {
         t.aspect = shapeAspect(t);
-        if (t.aspect > (pl === 5 && k < 9 ? 1.94 : 2.45)) continue;
+        if (t.aspect > 3) continue;
       }
-      t.form = index;
-      t.alt = alt;
-      return t;
+      const gaps = t.jumps.filter(([kind]) => kind === 3).length;
+      const missed = max(0,plan.jumps.length + +pair + +plan.table - t.jumps.length);
+      const lost = (gap && !gaps ? 8 : 0) + (pair && gaps < 2 ? 4 : 0) +
+        (pl === 3 && !t.isl.some(Boolean) ? 6 : 0) + 2*missed +
+        (intro && !t.items.some((kind,i) => i%ITEM_N === IT_K && kind === intro) ? 1 : 0);
+      if (lost < best) { best = lost; chosen = t; }
+      // Try the shorter hill before sacrificing a jump on a half-turn layout.
+      if (!lost || (k >= 5 && (!plan.coaster || !missed))) break;
     }
+    if (chosen) { chosen.form = index; return chosen; }
   }
-  return null;
+  // Last resort for an impossible outline: a broad, unobstructed circuit.
+  // Its four tangents fit the minimum lap at every stage and width.
+  const plan = shapePlan(pl,0,'0,0 16,0 16,10 0,10','');
+  const safe = trackTry(seed,pl,division,seed,{plan,target,width,tight:true,run:0});
+  if (!safe) throw new Error('no safe circuit for seed ' + seed + ', planet ' + pl);
+  safe.fallback = true;
+  safe.form = 0;
+  return safe;
 }
 
 function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = false) {
@@ -324,75 +284,49 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   const extra = profile.width || 0, clearance = TRACK_HW + max(extra, 0);
   // Reserve the entire respawn approach before placing obstacles on any live lap.
   if (!profile.trailer && pl >= 2 && pl <= 4) P.gapRun = pl === 4 ? 32 : GAP_RUN;
-  if (profile.delta) P.len = P.len.map(v => v + profile.delta);
-  // Keep the grid close to the target length before checking turn radii.
-  if (profile.compact) {
-    P.wind = 0;
-    P.len = [profile.target - 120, profile.target + 120];
-    if (pl === 5) Object.assign(P, FIGS[3], { compact: true });
-  }
-  if (profile.plan) {
-    // Keep fast cars rolling. Only the live library uses these radii.
-    const {style,tight} = profile;
-    P.rmin = tight || style.classicBends ? style.compactRadius : style.radius;
-    if (!style.classicBends) {
-      P.rvar = 18;
-      P.wind = style.wind;
-    }
-    if (tight || style.coaster) P.wind = 0;
-    if (style.coaster || style.waves) P.hill = 0;
-    if (pl >= 4) P.hill *= .65;
-    if (pl === 2 && !(originalSeed & 2)) P.jumps = [3,0,2];
-    if (pl === 3 && originalSeed & 4) P.jumps = [3,2,0];
+  const plan = profile.plan;
+  if (plan) {
+    P.rmin = plan.radius;
+    P.wind = profile.bends ? .55 : 0;
+    if (plan.coaster || plan.waves) P.hill = 0;
+    else if (profile.tight) P.hill *= .25;
+    else if (pl >= 4) P.hill *= .65;
+    P.jumps = plan.jumps;
+    if (!plan.pair) P.gapPair = 0;
     P.len = [profile.target * .8, profile.target * 1.2];
   }
-  const grid = profile.plan ? shapeGrid(profile.plan, P.rmin, profile.target, profile.run, R2, profile.style.coaster) : trackGrid(P, R2);
+  const grid = plan ? shapeGrid(plan,pl,profile.target,profile.run,R2,profile.tight) : trackGrid(P,R2);
   if (!grid) return null;
   const vx = [], vy = [], soft = [], wantX = grid.nx;
   // bend long uncrossed sides (not the longest) into a bow or an S, rockAt: bow centres
   const rockAt = [];
   // Stage two uses the original broad bows and S bends. Leave the
   // half-turn tangents clear for the climb and the descent.
-  const classicBends = !profile.plan || profile.style.classicBends;
+  const radii = [];
   { const gx = grid.vx, gy = grid.vy, K = gx.length, len = (k) => hypot(gx[(k + 1) % K] - gx[k], gy[(k + 1) % K] - gy[k]);
     const meets = (k, j) => { const k1 = (k + 1) % K, j1 = (j + 1) % K; if (j === k || j === k1 || j1 === k) return false;
       const ax = gx[k1] - gx[k], ay = gy[k1] - gy[k], bx = gx[j1] - gx[j], by = gy[j1] - gy[j], d = ax * by - ay * bx; if (abs(d) < 1e-9) return false;
       const ex = gx[j] - gx[k], ey = gy[j] - gy[k], t = (ex * by - ey * bx) / d, u = (ex * ay - ey * ax) / d; return t > 0 && t < 1 && u > 0 && u < 1; };
     let longest = 0; for (let k = 1; k < K; k++) if (len(k) > len(longest)) longest = k;
     for (let k = 0; k < K; k++) {
-      vx.push(gx[k]); vy.push(gy[k]); soft.push(0);
+      vx.push(gx[k]); vy.push(gy[k]); soft.push(0); radii.push(grid.rc?.[k]);
+      if (!P.wind) continue;
       const L = len(k), E = P.rmin / 0.46 + 8, room = L - 2 * E; let crossed = false; for (let j = 0; j < K; j++) if (meets(k, j)) crossed = true;
       if (k === longest || crossed || room < 96 || R2() >= P.wind) continue;
-      if (!classicBends && (rockAt.length || room < 150)) continue;
-      const m = profile.style?.offsets || (room >= 165 && R2() < 0.5 ? 2 : 1);
+      const m = room >= 165 && R2() < 0.5 ? 2 : 1;
       const d = room / (m + 1), ux = (gx[(k + 1) % K] - gx[k]) / L, uy = (gy[(k + 1) % K] - gy[k]) / L;
-      const A = classicBends ? clamp(d * 0.45, 20, 30) * (0.85 + 0.15 * R2()) : min(16, d * .19); let sg = R2() < 0.5 ? -1 : 1;
-      for (let e = 0; e <= m + 1; e++) { const t = E + d * e, off = e === 0 || e === m + 1 ? 0 : A * sg; if (off) { rockAt.push([gx[k] + ux * t + uy * off * 0.12, gy[k] + uy * t - ux * off * 0.12]); sg = -sg; } vx.push(gx[k] + ux * t - uy * off); vy.push(gy[k] + uy * t + ux * off); soft.push(1); }
+      const A = clamp(d * 0.45, 20, 30) * (0.85 + 0.15 * R2()); let sg = R2() < 0.5 ? -1 : 1;
+      for (let e = 0; e <= m + 1; e++) { const t = E + d * e, off = e === 0 || e === m + 1 ? 0 : A * sg; if (off) { rockAt.push([gx[k] + ux * t + uy * off * 0.12, gy[k] + uy * t - ux * off * 0.12]); sg = -sg; } vx.push(gx[k] + ux * t - uy * off); vy.push(gy[k] + uy * t + ux * off); soft.push(1); radii.push(0); }
     } }
-  if (profile.preferBend && !rockAt.length) return null;
+  if (profile.bends && !rockAt.length) return null;
   let minRadius = Infinity;
   const K = vx.length, X = [], Y = [], SUB = 0.5;
-  // Join one short return with a single half-circle. Both tangents must
-  // fit, and the incoming and outgoing straights must be parallel.
-  let sweep = -1, sweepRadius = Infinity;
-  if (profile.style?.sweep) {
-    for (let k=0; k<K; k++) {
-      const a = (k+K-1)%K, b = (k+1)%K, c = (k+2)%K;
-      const ux = vx[k]-vx[a], uy = vy[k]-vy[a], dx = vx[b]-vx[k], dy = vy[b]-vy[k];
-      const wx = vx[c]-vx[b], wy = vy[c]-vy[b], r = hypot(dx,dy)/2;
-      if (profile.style.coaster && abs(r - COASTER_RADIUS) > .001) continue;
-      if (r >= sweepRadius || r > P.rmin*1.65 || r > .46*min(hypot(ux,uy),hypot(wx,wy))) continue;
-      if (abs(ux*dx+uy*dy) > 1e-6 || abs(wx*dx+wy*dy) > 1e-6 || ux*wx+uy*wy >= 0) continue;
-      sweep = k; sweepRadius = r;
-    }
-  }
-  if (profile.style?.coaster && sweep < 0) return null;
   for (let k = 0; k < K; k++) {
     const a = (k + K - 1) % K, c = (k + 1) % K;
     let ax = vx[k] - vx[a], ay = vy[k] - vy[a], bx = vx[c] - vx[k], by = vy[c] - vy[k]; const la = hypot(ax, ay), lb = hypot(bx, by);
     ax /= la; ay /= la; bx /= lb; by /= lb;
     const phi = atan2(ax * by - ay * bx, ax * bx + ay * by), tn = tan(abs(phi) / 2);
-    const rc = sweep >= 0 && (k === sweep || a === sweep) ? sweepRadius :
+    const rc = radii[k] ? (profile.bends ? min(radii[k], .46*min(la,lb)/tn) : radii[k]) :
       soft[k] ? min(220, 0.46 * min(la, lb) / tn) : min(P.rmin + P.rvar * R() * R(), 0.46 * min(la, lb) / tn);
     if (rc < P.rmin) return null;
     minRadius = min(minRadius, rc);
@@ -477,15 +411,26 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     if (bend(cA, -sw, sw) * step > 0.06 || bend(cB, -sw, sw) * step > 0.06) return null;
   }
   const nearX = (j, d) => xs.some(([cA, cB]) => circ(((j % n) + n) % n, cA) < d || circ(((j % n) + n) % n, cB) < d);
+  // Keep the grid clear of both flanks of the hill. On cramped layouts
+  // allow a shorter climb on retries so the jump still has a landing.
+  const hill = plan?.coaster ? {crest:coasterCrest(kap,plan.coaster), span:profile.tight ? 48 : clamp(floor(.18*n),54,64)} : null;
+  if (hill && hill.crest < 0) return null;
+  // The protected grid extends 14 tiles behind the line and 8 ahead.
+  const nearHill = j => hill && circ(j,hill.crest+3) < hill.span+12;
   // after place 1, near-equal straightness ties go to the first
   const eps = PLANETS[pl].salt ? 1e-7 : 0;
-  let i0 = -1, b0 = 1e9; for (let j = 0; j < n; j++) { if (nearX(j, 12)) continue; const b = bend(j, -14, 10); if (b < b0 - eps) { b0 = b; i0 = j; } }
+  let i0 = -1, b0 = 1e9;
+  for (let j=0; j<n; j++) {
+    if (nearX(j,12) || nearHill(j)) continue;
+    const b = bend(j,-14,10);
+    if (b < b0-eps) { b0 = b; i0 = j; }
+  }
   // Prefer a short straight for the starting grid. Long straights carry
   // the launch and the second feature, especially on the last stage.
-  if (profile.plan && pl >= 2) {
+  if (plan && (pl >= 2 || (hill && profile.run))) {
     let best = Infinity;
     for (let j=0; j<n; j++) {
-      if (nearX(j,16) || bend(j,-14,10)*step > .02) continue;
+      if (nearX(j,16) || nearHill(j) || bend(j,-14,10)*step > .02) continue;
       const room = bend(j,-25,22) * step;
       const score = (room > .05 ? 0 : 1) + R2();
       if (score < best) { best = score; i0 = j; b0 = 0; }
@@ -529,13 +474,14 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   // find a free stretch of `len` tiles with `pad` margin, turning at most `most` rad
   const find = (len, pad, most) => { const c = []; for (let j = 0; j < n; j++) if (free(j - pad, j + len + pad) && turn(j, j + len) <= most) c.push(j); return c.length ? c[floor(R2() * c.length)] : -1; };
   mark(-14, 8, 1); // start grid
+  if (hill) {
+    hill.crest = md(hill.crest-i0);
+    mark(hill.crest-hill.span,hill.crest+hill.span+2,1);
+  }
   for (const [cA, cB] of xs) {
     const a = (cA - i0 + n) % n, b = (cB - i0 + n) % n, rolled = P.cross === 3 ? 1 + floor(R2() * 2) : P.cross || 2;
-    // If only one of several junctions fits, retain the overpass.
-    const kind = wantX === 1 && profile.crossings?.some(c => c.kind === 1)
-      ? 1 : profile.crossings?.[tr.cross.length]?.kind ?? rolled;
-    const bridge = profile.plan && (pl === 5 || (pl === 4 && (!tr.cross.length || wantX > 3)));
-    tr.cross.push({ a, b, kind: bridge ? 1 : kind, up: R2() < 0.5 ? a : b });
+    const kind = plan ? (pl === 3 ? 2 : 1) : rolled;
+    tr.cross.push({ a, b, kind, up: R2() < 0.5 ? a : b });
     mark(a - 13, a + 13, 1); mark(b - 13, b + 13, 1);
   }
   // islands on gentle stretches, road widened round them
@@ -554,36 +500,43 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
   } };
   // place jumps on straights running JUMP_LAND tiles past the end, else a new outline
   tr.hole = P.hole;
-  const gapRun = P.gapRun ?? GAP_RUN, near = !!profile.near; // a short lap packs its jumps closer
-  const jfind = (kind) => { const sp = jumpSpan(tr, kind) + (P.gapPair || 0), pad = kind === 3 ? (P.gapRun ?? 16) : near ? 6 : 10, c = [];
-    for (let j = 0; j < n; j++) if (free(j - pad, j + sp + (near ? 10 : pad + 4)) && turn(j - (kind === 3 ? (P.gapRun ?? 3) : 3), j + sp + (kind === 4 ? JUMP_LAND + 4 : JUMP_LAND)) <= 0.05) c.push(j);
-    return c.length ? c[floor(R2() * c.length)] : -1; };
+  const gapRun = P.gapRun ?? GAP_RUN;
+  const jfind = (kind, pair = 0) => {
+    const sp = jumpSpan(tr,kind) + pair, pad = kind === 3 ? (P.gapRun ?? 16) : 10, c = [];
+    const landing = JUMP_LAND + (kind === 4 ? 4 : 0);
+    const approach = kind === 3 ? (P.gapRun ?? 3) : 3;
+    for (let j = 0; j < n; j++) if (free(j-pad, j+sp+(plan ? landing : pad+4)) &&
+        turn(j-approach,j+sp+landing) <= .05) c.push(j);
+    return c.length ? c[floor(R2() * c.length)] : -1;
+  };
+  if (plan?.islandFirst) isles();
   for (let q = 0; q < P.jumps.length && tr.jumps.length < 4; q++) {
     if (pl === 1 && alt && q === 1) break;
-    // A new pair on a stretched lap could displace both the ledge and a crest.
-    let kind = P.jumps[q], at = -1;
-    if (pl === 4 && TERRAIN[pl] && kind === 2 && (profile.trailer || (profile.pair ?? (Math.imul(originalSeed, 0x9e3779b1) < 0x18000000)))) {
+    let kind = P.jumps[q], at = -1, pair = kind === 3 ? P.gapPair || 0 : 0;
+    if (pl === 4 && TERRAIN[pl] && kind === 2 && (profile.trailer || Math.imul(originalSeed, 0x9e3779b1) < 0x18000000)) {
       at = jfind(1);
       if (at >= 0) kind = 1;
     }
-    if (at < 0) at = jfind(kind);
-    // a jump that finds no room on a short lap becomes a hump
-    if (at < 0 && near && q && kind) { at = jfind(0); kind = 0; }
-    if (at < 0) { if (q === 0) return null; continue; }
-    if (jumpSlots(tr) + (kind === 1 ? 2 : 1) > 4) continue;
-    tr.jumps.push([kind, at]); mark(at - (near ? 6 : 10), at + jumpSpan(tr, kind) + (near ? 10 : 14), 1);
-    if (P.gapRun && (!near || kind === 3)) {
-      // Keep the full approach clear, also for the single gap in Division B.
-      mark(at - gapRun, at + (P.gapPair || 0) + jumpSpan(tr, kind) + (near ? 10 : JUMP_LAND), 1);
-      if (P.gapPair) tr.jumps.push([3, md(at + P.gapPair)]);
+    if (at < 0) at = jfind(kind,pair);
+    if (plan && at < 0 && pair) { pair = 0; at = jfind(kind); }
+    if (at < 0 && !plan && q === 0) return null;
+    if (!q && !plan?.islandFirst && at < 0) isles();
+    if (at < 0 || jumpSlots(tr) + (kind === 1 || pair ? 2 : 1) > 4) continue;
+    const span = jumpSpan(tr,kind);
+    tr.jumps.push([kind, at]);
+    mark(at-10, at+span+JUMP_LAND+(plan && kind === 4 ? 4 : 0), 1);
+    if (P.gapRun && (!plan || kind === 3)) {
+      // A single gap still needs the entire respawn approach.
+      mark(at-gapRun, at+pair+span+JUMP_LAND, 1);
+      if (pair) tr.jumps.push([3, md(at+pair)]);
     }
-    if (q === 0) isles();
+    if (!q && !plan?.islandFirst) isles();
     if (kind === 3) {
-      for (const offset of P.gapPair ? [0, P.gapPair] : [0]) {
+      for (const offset of pair ? [0, pair] : [0]) {
         for (let k = 0; k < tr.hole; k++) tr.gap[md(at + offset + GAP_UP + k)] = 7;
         for (let k = 2; k <= GAP_UP + tr.hole + 3; k++) tr.deck[md(at + offset + k)] = 1;
       }
-      for (let k = -gapRun; k < (P.gapPair || 0) + GAP_UP + tr.hole; k++) tr.back[md(at + k)] = md(at - gapRun);
+      for (let k = -gapRun; k < pair + GAP_UP + tr.hole; k++) tr.back[md(at + k)] = md(at - gapRun);
     }
     if (kind === 4) { // broken bridge: no last tile, road continues below
       tr.gap[md(at + BRK_UP)] = 7;
@@ -591,7 +544,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
       for (let k = BRK_UP - BRK_UNDER; k <= BRK_UP; k++) tr.under[md(at + k)] = 1;
     }
   }
-  if (!tr.jumps.length) isles();
+
   // narrow stretches
   for (let q = 0; q < P.narrow; q++) {
     const len = 10 + floor(R2() * 14), at = find(len, 8, 1e9); if (at < 0) continue;
@@ -625,7 +578,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
       const br = X.filter((c) => c.kind === 1); let best = 1e9, bm = 0;
       for (let m = 0; m < 1 << br.length; m++) { br.forEach((c, k) => { c.up = m >> k & 1 ? c.a : c.b; }); const s = steep(ctl()); if (s < best) { best = s; bm = m; } }
       br.forEach((c, k) => { c.up = bm >> k & 1 ? c.a : c.b; });
-      if (best <= 0.2) C = ctl(); else if (br.length) br[floor(R2() * br.length)].kind = 2; else return null;
+      if (best <= 0.2) C = ctl(); else if (!plan && br.length) br[floor(R2() * br.length)].kind = 2; else return null;
     }
     if (!C) return null;
     const base = tr.pz.slice();
@@ -636,8 +589,8 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     for (const c of X) for (const i of [c.a, c.b]) for (let k = -16; k <= 16; k++) { const q = md(i + k); flatX[q] = max(flatX[q], 1 - sstep(8, 16, abs(k))); if (c.kind === 1 && i === c.up && abs(k) <= BRIDGE_DECK) tr.deck[q] = 1; }
   }
   terrainCrossJump(tr, turn, gapRun);
-  terrainStraight(tr, turn, used, gapRun, originalSeed, alt);
-  if (terrainApply(tr, originalSeed, gapRun, profile.trailer, profile.style, P.ridges) === false) return null;
+  if (!plan || plan.table) terrainStraight(tr, turn, used, gapRun, originalSeed, alt || !!plan);
+  if (terrainApply(tr, originalSeed, gapRun, profile.trailer, plan, P.ridges, hill) === false) return null;
   for (let i = 0; i < n; i++) tr.uz[i] += tr.pz[i]; // road height without jumps
   if (P.gapRun && tr.jumps.some(([, at]) => tr.pz[at] - tr.pz[tr.back[at]] > GAP_CLIMB)) return null;
   for (let i = 0; i < n; i++) {
@@ -785,7 +738,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     }
     // Retry an outline with no safe place for the featured item.
     const required = INTRO_ITEM[P.intro];
-    if (P[P.intro] && required !== undefined && !it.some((kind, i) => i % ITEM_N === IT_K && kind === required)) return null;
+    if (!plan && P[P.intro] && required !== undefined && !it.some((kind, i) => i % ITEM_N === IT_K && kind === required)) return null;
     tr.items = new Float64Array(it); }
   return tr;
 }

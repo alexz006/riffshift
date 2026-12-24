@@ -16,7 +16,9 @@ export const LIMITS = { json: 4096, input: 64, rate: 80, cars: 8, ready: 60000, 
 // Quick Race and the defaults of a new room, planet -1: the server draws one
 export const STANDARD = { ...TRACK_DEFAULT, open: false, planet: -1, laps: 3, players: 8, level: 1, bots: -1 };
 const RING = 16, NICK = /^[A-Za-z0-9 _-]{3,16}$/, CODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', STEP = 1000 / SIM_HZ, PAINTS = 8, MUSTANG = CAR_TYPES.findIndex((c) => c.id === 'mustang');
-const TRACKS = PLANETS.flatMap((_, planet) => [20261207, 977, 31337].map((seed) => [planet, seed]));
+// One seed per layout, in form order. All twelve fit every room size on each planet.
+const CIRCUIT_SEEDS = [5862, 22471, 14655, 146488950, 4885, 3908, 31337, 112929568, 18563, 20261207, 8793, 454781130];
+const TRACKS = PLANETS.flatMap((_, planet) => CIRCUIT_SEEDS.map((seed) => [planet, seed]));
 // what a room's maker may set
 const SET = {
   len: v => Number.isInteger(v) && v >= TRACK_LIMITS.len[0] && v <= TRACK_LIMITS.len[1],

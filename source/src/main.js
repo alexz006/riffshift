@@ -8,12 +8,10 @@ const keysOut = [0, 0, 255], botOut = [0, 0], btnA = new Uint8Array(8), steerA =
 const tracks = new Map();
 const tkey = (seed, division = 1, profile = trackOffsets) =>
   [optPlanet, division, seed, profile.len, profile.wid].join(':');
-function trackOf(seed, division = 1, profile = trackOffsets, primaryOnly = false) {
+function trackOf(seed, division = 1, profile = trackOffsets) {
   const key = tkey(seed, division, profile);
   if (!tracks.has(key)) {
-    const circuit = trackMake(seed, optPlanet, division, profile, primaryOnly);
-    if (!circuit) return null;
-    tracks.set(key, circuit);
+    tracks.set(key, trackMake(seed, optPlanet, division, profile));
     if (tracks.size > 12) tracks.delete(tracks.keys().next().value);
   }
   return tracks.get(key);
@@ -327,7 +325,7 @@ let raceStarting = false; // ignore a second press during the race build
 const raceStart = async () => { if (raceStarting || raceBusy) return; raceStarting = true; try { audioStart(); musicPlay(() => !demo && race.cars[C_FIN] < 0); await raceNew(raceSeed, false); body.className = 'g'; paused = false; raceFocus(); } finally { raceStarting = false; } };
 // circuit picker: four maps from the set's seed, look-alikes passed over
 let optSet = QS.has('seed') ? optSeed : +kept('scrapSet', optSeed), setJob = 0;
-const setSeed = (base, k) => k ? (Math.imul((base ^ Math.imul(k, 0x9e3779b1)) | 0, 0x85ebca6b) >>> 1) || k : base;
+const setSeed = (base, k) => (Math.imul(base ^ Math.imul(k, 0x9e3779b1), 0x85ebca6b) >>> 1) || k;
 const setTurns = new Map(), setDone = new Map();
 // Heading change over 48 equal parts of the lap.
 function trackTurns(tr) {
@@ -346,6 +344,31 @@ function turnsApart(a, b) {
   }
   return sqrt(best / 48);
 }
+// Aim at missing families by seed, but judge the actual circuits. Once all
+// four are represented, only try replacements for the closest pair.
+async function setPick(base, first, lap, live) {
+  const seeds = [base], families = [first.form % 4], turns = [setTurns.get(tkey(base))], distances = [[]];
+  let best, count = 0, score = -1, close;
+  for (let k = 1; k <= 256 && seeds.length <= 12; k++) {
+    const seed = setSeed(base, k), family = shapeIndex(seed) % 4;
+    if (seeds.includes(seed) || (count < 4 ? families.includes(family) : !close.includes(family))) continue;
+    const tr = await lap(seed);
+    if (!tr || !live()) return;
+    const n = seeds.length, t = setTurns.get(tkey(seed));
+    distances.push(turns.map(other => turnsApart(other, t)));
+    seeds.push(seed); families.push(tr.form % 4); turns.push(t);
+    for (let a = 1; a < n; a++) for (let b = a + 1; b < n; b++) {
+      const ids = [0, a, b, n], size = new Set(ids.map(i => families[i])).size;
+      if (size < count) continue;
+      const d = min(distances[a][0], distances[b][0], distances[n][0], distances[b][a], distances[n][a], distances[n][b]);
+      if (size === count && d <= score) continue;
+      count = size; score = d; best = ids.map(i => seeds[i]);
+      close = [a, b, n].filter(i => ids.some(j => i !== j && distances[max(i,j)][min(i,j)] === d)).map(i => families[i]);
+    }
+    if (count === 4 && (score >= .28 || (n >= 6 && score >= .20))) break;
+  }
+  return best;
+}
 const setKeep = (key, tr) => { tracks.delete(key); tracks.set(key, tr); if (tracks.size > 12) tracks.delete(tracks.keys().next().value); };
 function setDraw(c, tr) {
   const px = max(64, round((c.clientWidth || 80) * min(devicePixelRatio || 1, 2)));
@@ -358,21 +381,27 @@ async function setShow() {
   for (let k = 0; k < 4; k++) { const c = box.children[k]; c.dataset.seed = k ? '' : base; c.title = 'Circuit ' + (k + 1); c.width = c.height = 0; c.disabled = true; c.style.pointerEvents = 'none'; }
   optMark(); if (!live()) return;
   const wait = () => new Promise((ok) => setTimeout(ok, 30)), made = new Map();
-  const lap = async (seed) => { const id = tkey(seed); let tr = tracks.get(id) || made.get(seed); if (!tr) { await wait(); if (!live()) return null; tr = trackMake(seed, optPlanet, 1, trackOffsets); made.set(seed, tr); } if (tr && !setTurns.has(id)) { setTurns.set(id, trackTurns(tr)); if (setTurns.size > 96) setTurns.delete(setTurns.keys().next().value); } return tr; };
+  const lap = async (seed) => {
+    const id = tkey(seed);
+    let tr = tracks.get(id) || made.get(seed);
+    if (!tr) {
+      await wait(); if (!live()) return null;
+      tr = trackMake(seed, optPlanet, 1, trackOffsets); made.set(seed, tr);
+    }
+    if (!setTurns.has(id)) {
+      setTurns.set(id, trackTurns(tr));
+      if (setTurns.size > 96) setTurns.delete(setTurns.keys().next().value);
+    }
+    return tr;
+  };
   const first = await lap(base); if (!first || !live()) return;
   setKeep(tkey(base), first); setDraw(box.children[0], first); optMark();
   let four = setDone.get(key);
   if (!four) {
-    // Take the three that differ most from the first one and from each other.
-    const short = optPlanet === 3 && trackOffsets.len < -2, soft = short ? 6 : 12, hard = short ? 12 : 18, S = [base], T = [setTurns.get(tkey(base))], D = [[0]]; let pick = null, score = -1;
-    for (let k = 1; k <= hard && score < 0.28 && !(k > soft && score >= 0.2); k++) {
-      const seed = setSeed(base, k); if (S.includes(seed)) continue;
-      if (!await lap(seed)) { if (!live()) return; continue; }
-      const n = S.length, t = setTurns.get(tkey(seed)), row = T.map((o) => turnsApart(o, t)); S.push(seed); T.push(t); for (let a = 0; a < n; a++) D[a].push(row[a]); D.push([...row, 0]);
-      for (let a = 1; a < n; a++) for (let b = a + 1; b < n; b++) { const m = min(D[0][a], D[0][b], D[0][n], D[a][b], D[a][n], D[b][n]); if (m > score) { score = m; pick = [a, b, n]; } }
-    }
-    if (!pick) return;
-    four = [base, ...pick.map((a) => S[a])]; setDone.set(key, four); if (setDone.size > 24) setDone.delete(setDone.keys().next().value);
+    four = await setPick(base, first, lap, live);
+    if (!four || !live()) return;
+    setDone.set(key, four);
+    if (setDone.size > 24) setDone.delete(setDone.keys().next().value);
   }
   if (!four.includes(optSeed)) { optSet = optSeed; return setShow(); }
   // The other three appear together when the choice is made.
