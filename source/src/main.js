@@ -26,11 +26,10 @@ function placeCopy() {
   const o = { seed: track.seed, planet: optPlanet, car: race.desc[me].type ?? optCar, me, bots: race.bot.reduce((a, b) => a + b, 0), laps: race.laps, lap: C[q + C_LAPS], tick: race.tick, x: r(C[q + C_PX]), y: r(C[q + C_PY]), z: r(C[q + C_PZ]),
     yaw: r(2 * atan2(C[q + C_QZ], C[q + C_QW])), v: r(hypot(C[q + C_VX], C[q + C_VY])), tile: t, side: t >= 0 ? r(trackSide(track, t, C[q + C_PX], C[q + C_PY])) : null, grip: r(C[q + C_CLUTCH]), armour: r(C[q + C_LIFE]) };
   if (track.tuning) o.tuning = track.tuning;
-  const text = JSON.stringify(o), b = $('hp'), done = (ok) => { b.textContent = ok ? 'Copied' : 'Not copied'; setTimeout(() => { b.textContent = 'Copy place'; }, 1200); };
-  const old = () => { const a = document.createElement('textarea'); a.value = text; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); done(ok); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), old); else old();
+  const text = JSON.stringify(o);
+  const old = () => { const a = document.createElement('textarea'); a.value = text; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(old); else old();
 }
-$('hp').addEventListener('click', (e) => { placeCopy(); e.currentTarget.blur(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyC' && (e.ctrlKey || e.metaKey) && !e.repeat && !demo && body.classList.contains('g')) { e.preventDefault(); placeCopy(); } });
 let raceBusy = 0;
 async function raceNew(seed, isDemo) { raceBusy++; try { return await raceBuild(seed, isDemo); } finally { raceBusy--; } }

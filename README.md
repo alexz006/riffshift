@@ -46,14 +46,14 @@ These are the sizes of the files after the build.
 
 | Part | Files | Size |
 | --- | --- | --- |
-| The game: `index.html` | 1 | 0.76 MB (0.30 MB with gzip) |
+| The game: `index.html` | 1 | 0.80 MB (0.31 MB with gzip) |
 | Voices: `voice.js` | 1 | 1.2 MB |
 | Sound effects: `sfx/standard.js` | 1 | 0.56 MB |
 | `smaa.js`, `upscale.js`, `sw.js`, `manifest.json` | 4 | 0.03 MB |
 | Images, fonts and icons | 10 | 0.9 MB |
-| Scenery: `sky/` | 56 | 48.4 MB |
+| Scenery: `sky/` | 67 | 49.6 MB |
 | `lines/` and `names/` | 43 | 0.9 MB |
-| All | 116 | 52.7 MB |
+| All | 127 | 54.0 MB |
 
 The browser gets the scenery of one planet when a race on that planet starts. Thus a player does not download all of `sky/` at the start.
 

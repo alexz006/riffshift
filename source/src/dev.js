@@ -92,7 +92,6 @@ window.game = {
   },
 };
 const realKeys = inputKeys, realCam = camFrame;
-$('hp').style.display = 'block'; // the copy-place button is a dev tool
 
 // campaign: end the current race, read the save
 game.campFinish = (gaveUp) => { campFinish(!!gaveUp); return JSON.stringify([camp, campMsg]); };

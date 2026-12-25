@@ -2608,7 +2608,7 @@ function airbladeWheelMesh(d) {
 // Infernox: furnace towers and a braced lintel with five shuttered signal bays.
 function gateMesh6(hw) {
   const m = mNew(), iron = [.055,.041,.046], scale = [.145,.092,.075], black = [.016,.013,.018], copper = [.38,.115,.042], fire = [1,.115,.008];
-  const block = (x,y,z,a,b,c,col,bevel=.06) => mBox(m,x,y,z,a,b,c,min(bevel,a*.6,b*.6,c*.6),col,col === fire ? 4 : 1);
+  const block = (x,y,z,a,b,c,col,bevel=.06) => mBox(m,x,y,z,a,b,c,min(bevel,a*.6,b*.6,c*.6),col,col === fire ? 4 : bevel > .06 && col !== scale ? 31 : 1);
   block(0,0,7.23,.52,hw+1,.51,iron,.13);
   block(0,0,7.76,.39,hw+.7,.09,copper);
   for (const d of [-1,1]) {
@@ -2677,29 +2677,52 @@ function gateMesh(hw) {
   for (let k = 0; k < 5; k++) mCyl(m, [-0.64, (k - 2) * 1.2, H - 0.55], [-0.78, (k - 2) * 1.2, H - 0.55], 0.34, 0.37, 20, COL_IRON, 3, 0);
   return m;
 }
-// Style 1 start gate: spires, arching ribs, lamp slab. pal: dark, rock, rust, glow
-function gateMesh1(hw, pal = [[0.035, 0.03, 0.036], [0.075, 0.052, 0.045], [0.19, 0.085, 0.045], [1, 0.42, 0.08]]) {
-  const m = mNew(), Y = hw + 1.4, H = 7.4, [dark, rock, rust, emb] = pal;
+// One unbroken tube through pts [x, y, z, radius], never along x. rough: uneven sides
+function mTube(m, pts, seg, c, mat, rough = 0) {
+  const N = pts.length - 1, rows = [];
+  for (let k = 0; k <= N; k++) {
+    const p = pts[k], a = pts[max(0, k - 1)], b = pts[min(N, k + 1)], l = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
+    const ul = hypot(d[1], d[2]), u = [0, d[2] / ul, -d[1] / ul], w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], row = [], cap = [];
+    for (let e = 0; e <= seg; e++) {
+      const q = e / seg * TAU, n = [0, 1, 2].map((s) => u[s] * cos(q) + w[s] * sin(q)), r = p[3] * (1 + rough * sin(3 * q + k * 1.9) + rough * 0.6 * sin(2 * q - k * 2.7));
+      row.push(mVert(m, p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r, n[0], n[1], n[2], c, mat));
+      if (k === 0 || k === N) { const s = k ? 1 : -1; cap.push(mVert(m, p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r, d[0] * s, d[1] * s, d[2] * s, c, mat)); }
+    }
+    if (cap.length) { const s = k ? 1 : -1, o = mVert(m, p[0], p[1], p[2], d[0] * s, d[1] * s, d[2] * s, c, mat); for (let e = 0; e < seg; e++) mTri(m, o, cap[e], cap[e + 1]); }
+    rows.push(row);
+  }
+  for (let k = 0; k < N; k++) for (let e = 0; e < seg; e++) mQuad(m, rows[k][e], rows[k][e + 1], rows[k + 1][e + 1], rows[k + 1][e]);
+}
+// Style 1 start gate: two spires, both arches end inside them, lamp stalks hang from the lower arch
+function gateMesh1(hw) {
+  const m = mNew(), Y = hw + 1.4, H = 7.4, dark = [0.035, 0.03, 0.036], rock = [0.075, 0.052, 0.045], rust = [0.19, 0.085, 0.045], emb = [1, 0.42, 0.08];
+  const girth = [[0, 1.05], [0.35, 0.86], [0.7, 0.64], [0.84, 0.44], [1, 0.03]];
+  // spire axis and radius at height z, for the side s
+  const spire = (z, s) => { const f = (z + 1.2) / (H + 4.1); let k = 1; while (k < 4 && f > girth[k][0]) k++; const [a, ra] = girth[k - 1], [b, rb] = girth[k]; return [0.25 * f, s * (Y + 0.7 - 0.9 * f), z, mix(ra, rb, (f - a) / (b - a))]; };
   for (const s of [-1, 1]) {
     // rock shelf under the spires
-    mBox(m, 0, s * (hw + 2.6), -0.75, 2.3, 2.2, 0.6, 0.18, rock, 1);
-    mCyl(m, [0, s * (hw + 2.7), -1.2], [0.3, s * (hw + 1.2), -9], 2.5, 0.06, 6, dark, 1, 0);
-    mCyl(m, [0, s * (Y + 0.7), -1.2], [0.25, s * (Y - 0.2), H + 2.9], 1.05, 0.05, 6, dark, 1);
-    mCyl(m, [0.7, s * (Y + 1.3), -1.2], [1.1, s * (Y + 1.9), H - 2.4], 0.7, 0.04, 6, rock, 1);
-    mCyl(m, [-0.8, s * (Y + 1.1), -1.2], [-1.3, s * (Y + 1.4), 3.6], 0.6, 0.04, 5, rust, 1);
-    mCyl(m, [0.15, s * (Y + 2.2), -1.2], [-0.1, s * (Y + 2.9), 1.9], 0.5, 0.04, 5, dark, 1);
-    // glowing slivers
-    mCyl(m, [-0.42, s * (Y - 0.02), 1.2], [-0.2, s * (Y - 0.26), 4.4], 0.07, 0.015, 4, emb, 4, 0);
-    mCyl(m, [0.5, s * (Y - 0.05), 2.4], [0.32, s * (Y - 0.25), 5.2], 0.06, 0.012, 4, emb, 4, 0);
+    mBox(m, 0, s * (hw + 2.6), -0.75, 2.3, 2.2, 0.6, 0.18, rock, 31);
+    mCyl(m, [0, s * (hw + 2.7), -1.2], [0.3, s * (hw + 1.2), -9], 2.5, 0.06, 6, dark, 31, 0);
+    mTube(m, [0, 0.12, 0.24, 0.35, 0.47, 0.59, 0.7, 0.77, 0.84, 0.92, 1].map((f) => spire(-1.2 + f * (H + 4.1), s)), 9, dark, 31, 0.03);
+    mCyl(m, [0.7, s * (Y + 1.3), -1.2], [1.1, s * (Y + 1.9), H - 2.4], 0.7, 0.04, 6, rock, 31);
+    mCyl(m, [-0.8, s * (Y + 1.1), -1.2], [-1.3, s * (Y + 1.4), 3.6], 0.6, 0.04, 5, rust, 31);
+    mCyl(m, [0.15, s * (Y + 2.2), -1.2], [-0.1, s * (Y + 2.9), 1.9], 0.5, 0.04, 5, dark, 31);
+    // glowing slivers on the road faces of the spire
+    const on = (z, x) => { const p = spire(z, s); return [p[0] + x * p[3], p[1] - s * 0.75 * p[3], z]; };
+    mCyl(m, on(1.2, -0.66), on(4.4, -0.66), 0.07, 0.015, 4, emb, 4, 0);
+    mCyl(m, on(2.4, 0.66), on(5.2, 0.66), 0.06, 0.012, 4, emb, 4, 0);
   }
-  const N = 12, arc = (x, lift, sag, r0, r1, col) => { for (let k = 0; k < N; k++) { const t0 = k / N * 2 - 1, t1 = (k + 1) / N * 2 - 1, z = (t) => H + lift + sag * (1 - t * t), r = (t) => mix(r0, r1, abs(t));
-    mCyl(m, [x + 0.12 * sin(t0 * 5), t0 * (Y - 0.1), z(t0)], [x + 0.12 * sin(t1 * 5), t1 * (Y - 0.1), z(t1)], r((t0 + t1) / 2) * 1.04, r((t0 + t1) / 2), 6, col, 1, 3); } };
-  arc(0.1, 0.5, 1.5, 0.3, 0.52, rock); arc(-0.25, -0.15, 0.75, 0.16, 0.3, rust);
+  const arch = (foot, sag, x) => (y) => { const p = spire(foot, 1), t = y / p[1]; return [mix(x, p[0], t ** 4) + 0.07 * sin(t * 5) * (1 - t * t), y, foot + sag * (1 - t * t)]; };
+  const upper = arch(H + 0.5, 1.5, 0.1), lower = arch(H - 0.15, 0.75, -0.25);
+  for (const [at, foot, r0, r1, col] of [[upper, H + 0.5, 0.3, 0.42, rock], [lower, H - 0.15, 0.16, 0.27, rust]]) {
+    const end = spire(foot, 1)[1];
+    mTube(m, Array.from({ length: 21 }, (_, k) => { const t = k / 10 - 1; return [...at(t * end), mix(r0, r1, abs(t))]; }), 8, col, 31, 0.05);
+  }
   // five lamp stalks and claws (crystals in lampMesh1)
-  for (let k = 0; k < 5; k++) { const y = (k - 2) * 1.2, zc = H - 0.55, top = H + 0.55 + 0.75 * (1 - (y / Y) ** 2);
-    mCyl(m, [-0.6, y, zc + 0.5], [-0.2, y * 0.97, top], 0.07, 0.17, 5, rock, 1, 0);
-    mCyl(m, [-0.6, y, zc + 0.42], [-0.6, y, zc + 0.72], 0.2, 0.09, 6, dark, 1, 0);
-    for (let f = 0; f < 3; f++) { const a = f * 2 * PI / 3 + k * 0.7; mCyl(m, [-0.6 + cos(a) * 0.17, y + sin(a) * 0.17, zc + 0.5], [-0.6 + cos(a) * 0.3, y + sin(a) * 0.3, zc + 0.02], 0.05, 0.012, 4, rust, 1, 0); } }
+  for (let k = 0; k < 5; k++) { const y = (k - 2) * 1.2, zc = H - 0.55;
+    mCyl(m, [-0.6, y, zc + 0.5], lower(y), 0.07, 0.12, 6, rock, 31, 0);
+    mCyl(m, [-0.6, y, zc + 0.42], [-0.6, y, zc + 0.72], 0.2, 0.09, 6, dark, 31, 0);
+    for (let f = 0; f < 3; f++) { const a = f * 2 * PI / 3 + k * 0.7; mCyl(m, [-0.6 + cos(a) * 0.17, y + sin(a) * 0.17, zc + 0.5], [-0.6 + cos(a) * 0.3, y + sin(a) * 0.3, zc + 0.02], 0.05, 0.012, 4, rust, 31, 0); } }
   return m;
 }
 // Faceted ice block: jittered sphere cut by planes
@@ -2808,7 +2831,8 @@ function gateMesh3(hw) {
     mCyl(m, [-0.78, y, 7.66], [-0.78, y, 7.08], 0.07, 0.5, 10, br, M, 0);
     mCyl(m, [-0.78, y, 7.1], [-0.78, y, 7.04], 0.5, 0.53, 10, cu, M, 0); }
   // spine lenses
-  for (const f of [-1, 1]) for (let k = -3; k <= 3; k++) { const y = k * 2.05, z = zs(y); mCyl(m, [f * 0.2, y, z], [f * 0.33, y, z], 0.12, 0.07, 8, [0.2, 1, 0.6], 4, 2); }
+  for (const f of [-1, 1]) for (let k = -2; k <= 2; k++) { const y = k * 1.05, z = zs(y), th = Math.acos((abs(y) / Y) ** (1 / 0.62)), x = 0.25 * sin(th * 2) * Math.sign(y), r = mix(0.66, 0.24, (th * 2 / PI) ** 0.8);
+    mCyl(m, [x + f * (r - 0.04), y, z], [x + f * (r + 0.09), y, z], 0.12, 0.07, 8, [0.2, 1, 0.6], 4, 2); }
   return m;
 }
 // Style 4 (ash) start gate: capped pumice towers, a span between, glass stalks and thickets (drops in lampMesh4)
@@ -3014,25 +3038,19 @@ function slowMesh(c) {
   P.forEach(([x, y, r, h], k) => { const d = 0.9 + (k % 3) * 0.05, cc = [c[0] * d, c[1] * d, c[2] * d]; mCyl(m, [x, y, 0.002], [x, y, h * 0.5], r, r * 0.8, 20, cc, 28, 0); mCyl(m, [x, y, h * 0.5], [x, y, h], r * 0.8, r * 0.4, 20, cc, 28, 0); mCyl(m, [x, y, h], [x, y, h + 0.012], r * 0.4, 0.01, 20, cc, 28, 0); });
   return m;
 }
-// Ice patch for the cold planet: rime rim, dark ice middle
-function iceMesh() {
-  const m = mNew(), P = OIL_BLOBS;
-  P.forEach(([x, y, r], k) => mCyl(m, [x, y, 0.003], [x, y, 0.012], r * 1.12, r * 1.04, 22, [0.9, 0.95, 1], 1, 2));
-  P.forEach(([x, y, r], k) => mCyl(m, [x, y, 0.016], [x, y, 0.02], r * 0.86, r * 0.82, 22, [0.004, 0.03, 0.07], 1, 2));
-  return m;
-}
-// Toxic pool: dull rim, lit middle in colour c
-function poolMesh(c) {
-  const m = mNew(), P = OIL_BLOBS;
-  P.forEach(([x, y, r], k) => mCyl(m, [x, y, 0.003], [x, y, 0.008 + k * 0.001], r, r * 0.96, 22, [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5], 1, 2));
-  P.slice(0, 5).forEach(([x, y, r], k) => mCyl(m, [x, y, 0.012], [x, y, 0.018 + k * 0.001], r * 0.8, r * 0.74, 22, [c[0] * 0.22, c[1] * 0.22, c[2] * 0.22], 4, 2));
-  return m;
-}
-function oilMesh(c = [0, 0, 0]) {
-  const m = mNew(), P = OIL_BLOBS;
-  // dark stain, wet middle in colour c
-  P.forEach(([x, y, r], k) => mCyl(m, [x, y, 0.003], [x, y, 0.008 + k * 0.001], r, r * 0.96, 22, [0.002 + c[0] * 0.25, 0.002 + c[1] * 0.25, 0.003 + c[2] * 0.25], 1, 2));
-  P.slice(0, 5).forEach(([x, y, r], k) => mCyl(m, [x, y, 0.012], [x, y, 0.018 + k * 0.001], r * 0.72, r * 0.66, 22, c, 2, 2));
+// Puddle colours by planet: body, glow, glow strength, 1 for ice set in the road
+const OIL_BLACK = [[.002,.002,.003],[0,0,0],0,0];
+const PUDDLES = {
+  cinder: OIL_BLACK, verdigris: OIL_BLACK, ochre: OIL_BLACK,
+  ashfall: [[.12,.06,.2],[.5,.2,1],1.5,0],
+  brine: [[.03,.098,.118],[0,0,0],0,1],
+  umbra: [[.25,.02,.002],[1,.15,.006],2,0],
+  toxic: [[.015,.16,.02],[.08,1,.05],1.1,0]
+};
+// A flat square, the shader cuts the shore out of it
+function puddleMesh([body]) {
+  const m = mNew(), R = 2.1, at = (x,y) => mVert(m,x,y,.03,0,0,1,body,32);
+  mQuad(m,at(-R,-R),at(R,-R),at(R,R),at(-R,R));
   return m;
 }
 function fixMesh() { const m = mNew(), g = [0.08, 1, 0.22]; mBox(m, 0, 0, 0, 0.36, 0.1, 0.1, 0.02, g, 4); mBox(m, 0, 0, 0, 0.1, 0.36, 0.1, 0.02, g, 4); mBox(m, 0, 0, 0, 0.1, 0.1, 0.36, 0.02, g, 4); return m; }
@@ -3066,6 +3084,25 @@ function orbMesh() { const m = mNew(), col = [1, 0.06, 0.04], N = 10, M2 = 16, G
 function ballMesh() { const m = mNew(), prof = []; for (let k = 0; k <= 14; k++) { const a = -PI / 2 + PI * k / 14; prof.push([sin(a), max(cos(a), 0.001), k / 14]); } mLathe(m, prof, 24, [1, 1, 1], 9); return m; }
 
 // ---- track road and walls
+// Mesh with its triangles grouped by 48 m squares
+// parts: per square its box (min x y z, max x y z), first index, index count
+function cellMesh(v, NF, ix) {
+  const C = 48, T = ix.length / 3, cell = new Uint32Array(T);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity;
+  for (let i = 0; i < v.length; i += NF) { x0 = min(x0, v[i]); x1 = max(x1, v[i]); y0 = min(y0, v[i + 1]); }
+  const row = floor((x1 - x0) / C) + 1, boxes = [];
+  for (let t = 0; t < T; t++) {
+    const a = ix[t * 3] * NF, b = ix[t * 3 + 1] * NF, c = ix[t * 3 + 2] * NF;
+    const k = cell[t] = floor(((v[a + 1] + v[b + 1] + v[c + 1]) / 3 - y0) / C) * row + floor(((v[a] + v[b] + v[c]) / 3 - x0) / C);
+    const B = boxes[k] ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0, 0];
+    for (const o of [a, b, c]) for (let e = 0; e < 3; e++) { if (v[o + e] < B[e]) B[e] = v[o + e]; if (v[o + e] > B[e + 3]) B[e + 3] = v[o + e]; }
+    B[7] += 3;
+  }
+  const parts = [], next = new Uint32Array(boxes.length), out = new Uint32Array(ix.length); let at = 0;
+  boxes.forEach((B, k) => { B[6] = next[k] = at; at += B[7]; parts.push(B); });
+  for (let t = 0; t < T; t++) { const o = next[cell[t]]; next[cell[t]] += 3; out[o] = ix[t * 3]; out[o + 1] = ix[t * 3 + 1]; out[o + 2] = ix[t * 3 + 2]; }
+  return { vb: vbuf(v), ib: vbuf(out, BU.INDEX), n: out.length, parts };
+}
 function roadMesh(tr) {
   const n = tr.n, q = tr.quad, SUB = 8, v = [], ix = [], nrm = [], X = tr.cross.filter((c) => c.kind === 2), circ = (a, b) => { const d = abs(a - b) % n; return min(d, n - d); };
   // smooth normal per waypoint from adjacent tiles
@@ -3132,10 +3169,10 @@ function roadMesh(tr) {
     for (let e = 0; e < 2; e++) { const k = (i + e) % n, o = k * 12; for (let c = 0; c <= SUB; c++) { const t = c / SUB; v.push(mix(q[o], q[o + 3], t), mix(q[o + 1], q[o + 4], t), tr.uz[k], 0, 0, 1, t * 2 - 1, tr.sd[i] + (e ? tr.dl[i] : 0), tr.kap[k], tr.w[k], 0); } }
     for (let c = 0; c < SUB; c++) { const a = b0 + c, b = a + SUB + 1; ix.push(a, a + 1, b + 1, a, b + 1, b); }
   }
-  return { vb: vbuf(new Float32Array(v)), ib: vbuf(new Uint32Array(ix), BU.INDEX), n: ix.length };
+  return cellMesh(new Float32Array(v), 11, ix);
 }
 // Walls along both edges, islands, bridge undersides and piers, hole faces. Style 1: shard ridge
-function wallMesh(tr, depth, style = 0) {
+function wallMesh(tr, depth, style = 0, ground = null) {
   const n = tr.n, q = tr.quad, v = [], ix = [], NF = 11;
   if (style === 4) depth = max(depth, 2.4); // thick body
   if (style === 5) depth = max(depth, 2.0);
@@ -3159,9 +3196,23 @@ function wallMesh(tr, depth, style = 0) {
   const pn = (style === 4 ? [[0, 1], [0, 2], [1, 2], [3, 4], [3, 5], [4, 6], [5, 7], [6, 8], [7, 9], [8, 10], [9, 10], [11, 12], [11, 13], [12, 14], [13, 14]] : [[0, 1], [0, 2], [1, 2], [3, 4], [3, 4], [5, 6], [5, 6]]).map(([a, b]) => { const dx = prof[b][0] - prof[a][0], dz = prof[b][1] - prof[a][1], l = hypot(dx, dz); return [-dz / l, dx / l]; });
   // NeoMojara: height of the sand at the outer foot
   const land = style === 5 && PLANETS[tr.planet].key === 'ochre' && !gfxActive.terrain ? mojaveOnce(tr).H : null;
+  const heights = land || ground;
   const sandAt = (x, y) => {
     const c = tr.gspan/BASIN_N, a = clamp((x-tr.gx)/c+BASIN_N/2,0,BASIN_N-1), b = clamp((y-tr.gy)/c+BASIN_N/2,0,BASIN_N-1), i = floor(a), j = floor(b), o = j*(BASIN_N+1)+i;
-    return mix(mix(land[o],land[o+1],a-i),mix(land[o+BASIN_N+1],land[o+BASIN_N+2],a-i),b-j);
+    return mix(mix(heights[o],heights[o+1],a-i),mix(heights[o+BASIN_N+1],heights[o+BASIN_N+2],a-i),b-j);
+  };
+  // lowest ground within r of a point, above a surface if one is given
+  const lowest = (x, y, r, base = () => 0) => {
+    let z = 1e9;
+    for (let e = 0; e < 36; e++) { const a = e*PI/6, d = r*(1+floor(e/12))/3, px = x+cos(a)*d, py = y+sin(a)*d; z = min(z, sandAt(px, py) - base(px, py)); }
+    return z;
+  };
+  // underside of the road near tile k
+  const slabAt = k => (x, y) => {
+    let b = k, bd = 1e9;
+    for (let j = k - 10; j <= k + 10; j++) { const m = (j+n)%n, d = hypot(tr.px[m]-x, tr.py[m]-y); if (d < bd) { bd = d; b = m; } }
+    const o = b*12, lx = q[o+3]-q[o], ly = q[o+4]-q[o+1], u = clamp(((x-q[o])*lx+(y-q[o+1])*ly)/(lx*lx+ly*ly),0,1);
+    return mix(q[o+2], q[o+5], u) - depth;
   };
   const ends = [];
   for (let side = 0; side < 2; side++) {
@@ -3323,7 +3374,12 @@ function wallMesh(tr, depth, style = 0) {
   for (const [k, hw] of piers) {
     const fx = tr.mx[k], fy = tr.my[k], lx = -fy, ly = fx, hl = 1.1;
     // Extend crossing and broken-deck supports below the abyss mist.
-    const z1 = pierHead(k), z0 = z1 - pierDepth;
+    const z1 = pierHead(k); let z0 = z1 - pierDepth;
+    if (ground) {
+      let floorZ = 1e9; for (let b = -4; b <= 4; b++) floorZ = min(floorZ, lowest(tr.px[k] + lx * b / 4 * hw, tr.py[k] + ly * b / 4 * hw, 1.6));
+      if (floorZ > z1 - .25) continue;
+      z0 = floorZ - 2;
+    }
     fmk = pierKind;
     const pt = (a, b, z) => [tr.px[k] + fx * a * hl + lx * b * hw, tr.py[k] + fy * a * hl + ly * b * hw, z, z - z1];
     for (const [a0, b0, a1, b1, nx, ny] of [[1, -1, 1, 1, fx, fy], [-1, 1, -1, -1, -fx, -fy], [1, 1, -1, 1, lx, ly], [-1, -1, 1, -1, -lx, -ly]]) face(pt(a0, b0, z0), pt(a1, b1, z0), pt(a1, b1, z1), pt(a0, b0, z1), nx, ny, 0, tr.sd[k]);
@@ -3362,7 +3418,7 @@ function wallMesh(tr, depth, style = 0) {
           for (let j = 0; j < J; j++) { const e = (rr * J + j) * 3, A = (ra * J + j) * 3, B = (rb * J + j) * 3, Cc = (rr * J + max(j - 1, 0)) * 3, D = (rr * J + min(j + 1, J - 1)) * 3;
             const ux = P3[B] - P3[A], uy = P3[B + 1] - P3[A + 1], uz = P3[B + 2] - P3[A + 2], wx = P3[D] - P3[Cc], wy = P3[D + 1] - P3[Cc + 1], wz = P3[D + 2] - P3[Cc + 2];
             let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const l = hypot(nx, ny, nz) || 1, sgn = nx * ref[e] + ny * ref[e + 1] + nz * ref[e + 2] < 0 ? -1 : 1;
-            v.push(P3[e], P3[e + 1], P3[e + 2], nx / l * sgn, ny / l * sgn, nz / l * sgn, hs[rr * J + j], r === RT ? tr.len : ss[rr], 0, 3, 0); } }
+            v.push(P3[e], P3[e + 1], P3[e + 2], nx / l * sgn, ny / l * sgn, nz / l * sgn, hs[rr * J + j], r === RT ? tr.len : ss[rr], 0, j < J - 5 ? 3 : 2.75, 0); } }
         for (let rr = 0; rr < RT; rr++) { if (!has(floor(rr / SUB), side)) continue;
           for (let j = 0; j + 1 < J; j++) { const a = base + rr * J + j, b = a + J; if (side) ix.push(a, b + 1, a + 1, a, b, b + 1); else ix.push(a, a + 1, b + 1, a, b + 1, b); } } };
       const icicle = (w, X, Z, len, r, a) => { const x = w.bx + w.ox * X, y = w.by + w.oy * X, z = w.bz + Z, A = [x, y, z - len, Z - len];
@@ -3403,7 +3459,7 @@ function wallMesh(tr, depth, style = 0) {
       fmk = 0;
     }
     // style 2: icicles under the slab edges, five a tile
-    if (style === 2 && FX_VENTS) { fmk = 1; for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue;
+    if (style === 2 && FX_VENTS) { fmk = 1.4; for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue;
       const j = (i + 1) % n, e = prof[P - 1][0], sg = side ? -1 : 1, oi = i * 12 + (side ? 3 : 0), oj = j * 12 + (side ? 3 : 0), big = 0.25 + 0.75 * fr(sin(floor(i / 3) * 12.9898 + side * 4.1) * 43758.5453) ** 2;
       for (let c = 0; c < 5; c++) { const a = i * 7.13 + side * 3.3 + c * 1.9, u = (c + fr(sin(a) * 43758.5453)) / 5, r1 = fr(sin(a + 1.1) * 43758.5453), r2 = fr(sin(a + 2.3) * 43758.5453);
         const ins = 0.05 + 0.45 * r2, x = q[oi] + (q[oj] - q[oi]) * u - tr.my[i] * sg * (e - ins), y = q[oi + 1] + (q[oj + 1] - q[oi + 1]) * u + tr.mx[i] * sg * (e - ins), z = q[oi + 2] + (q[oj + 2] - q[oi + 2]) * u - depth + 0.08;
@@ -3568,7 +3624,9 @@ function wallMesh(tr, depth, style = 0) {
         else { if (tr.gap[j] & 4) free = false; if (dh < R0 + 6) zt = min(zt, tr.pz[j] - (tr.w[j] + 1) * abs(sin(tr.bank[j])) - 0.12 * dh); }
       }
       if (!free) continue;
-      zt -= 0.8; const zb = zt - pierDepth; fmk = style === 2 ? 2 : 0;
+      zt -= 0.8; let zb = zt - pierDepth;
+      if (ground) { const R = max(R0, 4.2); if (lowest(cx, cy, R, slabAt(k)) > .1) continue; zb = min(zt - 9, lowest(cx, cy, R) - 2); }
+      fmk = style === 2 ? 2 : 0;
       const hex = (ox, oy, r0, z0, r1, z1, tw) => { for (let e = 0; e < 6; e++) { const a = e * PI / 3 + tw, b = (e + 1) % 6 * PI / 3 + tw, m = a + PI / 6;
         face([cx + ox + cos(a) * r0, cy + oy + sin(a) * r0, z0, z0 - zt], [cx + ox + cos(b) * r0, cy + oy + sin(b) * r0, z0, z0 - zt], [cx + ox + cos(b) * r1, cy + oy + sin(b) * r1, z1, z1 - zt], [cx + ox + cos(a) * r1, cy + oy + sin(a) * r1, z1, z1 - zt], cos(m), sin(m), 0, tr.sd[k] + e * 2.3 + ox); } };
       const tw = fr(k * 0.618) * PI / 3;
@@ -3606,7 +3664,7 @@ function wallMesh(tr, depth, style = 0) {
       if (smoky && FX_VENTS && style < 5) for (let c = 0; c < 3; c++) { const a = c * 2 * PI / 3 + tw + 0.5; vent(cx + cos(a) * 2.5, cy + sin(a) * 2.5, zt - 9.5, cos(a), sin(a), -sin(a), cos(a), tr.sd[k] + c * 5); }
     }
   }
-  return { vb: vbuf(new Float32Array(v)), ib: vbuf(new Uint32Array(ix), BU.INDEX), n: ix.length, lamps, piers: piers1, fume, vents };
+  return { ...cellMesh(new Float32Array(v), 11, ix), lamps, piers: piers1, fume, vents };
 }
 // Style 1 smoke (smokeMesh): billboard puffs with centre, nearest lamp, radius, id
 // ---- wind-blown scraps (ASH_WGSL): n quads with place, speed, size, ember or ash, id
@@ -3690,6 +3748,37 @@ function plateauLand(tr, N, cell, marsh) {
 
 // Drakonix: hollow oxidised stacks and fluted cups. Keep the same groups
 // across detail levels and vary only the tessellation of the rings.
+// A torn copper pipe: joint collars, a ragged split rim and rusted holes through both faces.
+function copperPipe(verts, ids, roll, x, y, z, r, h, lean) {
+  const q = gfxActive.terrain, sides = [44,24,14][q], rows = [[0,.13,.26,.39,.5,.58,.65,.72,.79,.86,.93,1],[0,.25,.5,.65,.8,.9,1],[0,.5,.75,1]][q].map((f) => [f,1]);
+  const wide = .46*r, joint = .24+.2*roll(), phase = roll()*PI*2, split = roll()*PI*2, deep = .14+.24*roll(), open = .3+.25*roll();
+  if (q < 2) for (const f of roll() < .5 ? [joint] : [joint,joint+.3]) rows.push([f-.012,1.01],[f-.006,1.09],[f+.006,1.09],[f+.012,1.01]);
+  rows.sort((a, b) => a[0]-b[0]);
+  const inside = rows.findIndex(([f]) => f >= .5), skin = [...rows, ...rows.slice(inside).reverse().map(([f]) => [f,.9]), [.5,0]], L = skin.length;
+  const holes = q ? [] : Array.from({length: 1+floor(roll()*3)}, () => [roll()*PI*2,.58+.24*roll(),.26+.26*roll(),.05+.05*roll()]);
+  const base = verts.length/6, rim = [], gone = [];
+  for (let k = 0; k < sides; k++) {
+    const t = k*PI*2/sides, off = abs(atan2(sin(t-split),cos(t-split)));
+    rim.push(1-.045*(1+sin(3*t+phase))-.02*(1+sin(7*t+split))-.012*(1+sin(13*t+3*phase))-.02*roll()-deep*sstep(open,.25*open,off));
+  }
+  for (let k = 0; k < sides; k++) {
+    const at = k*PI*2/sides;
+    for (let l = 0; l < L; l++) {
+      const [level, out] = skin[l], inner = l >= rows.length; let t = at, f = level;
+      for (const hole of holes) {
+        const [ha,hf,ra,rf] = hole, d = atan2(sin(at-ha),cos(at-ha))/ra, e = (level-hf)/rf, m = hypot(d,e);
+        if (m < 1 && l < L-1) { const edge = (.86+.14*sin(5*atan2(e,d)+phase))/max(m,.05); t = ha+d*ra*edge; f = hf+e*rf*edge; gone[k*L+l] = 1; break; }
+      }
+      const u = cos(t), w = sin(t), dent = 1+.022*cos(2*t+phase)+.012*sin(5*t), up = f <= .5 ? f : .5+(f-.5)*(rim[k]-.5)/.5;
+      const radius = wide*out*dent*(level === 1 ? .98+.05*roll() : 1);
+      verts.push(x+radius*u+lean*up*up,y+radius*w,z+(l ? h*up : -8),inner ? -u : u,inner ? -w : w,l === L-1 ? 1 : level === 1 ? .35 : 0);
+    }
+  }
+  for (let k = 0; k < sides; k++) for (let l = 1; l < L; l++) {
+    const p = k*L+l, o = (k+1)%sides*L+l;
+    for (const face of [[p-1,o-1,p],[p,o-1,o]]) if (!face.every((a) => gone[a])) ids.push(...face.map((a) => base+a));
+  }
+}
 function verdigrisStacks(tr, v, clear, N, cell) {
   const verts = [], ids = [], step = ceil(25/cell);
   for (let j = step; j < N; j += step) for (let i = step; i < N; i += step) {
@@ -3706,14 +3795,14 @@ function verdigrisStacks(tr, v, clear, N, cell) {
       const baseZ = v[(a+round((x-v[a*6])/cell)+round((y-v[a*6+1])/cell)*(N+1))*6+2];
       const r = size*(b ? .27+.34*roll() : 1), h = r*(cup ? 1.8+roll() : 2+roll()*4);
       const lean = r*(roll()-.5), phase = roll()*PI*2, sides = [36,24,16][gfxActive.terrain];
+      if (!cup) { copperPipe(verts,ids,roll,x,y,baseZ,r,h,lean); continue; }
       // radius, height, radial and vertical normal components
-      const rings = cup ? [[.24,0,1,0],[.09,.38,1,0],[.14,.66,1,-.4],[.43,.78,.5,-1],[.81,.86,.6,-1],[1,1,1,-.6],[.96,1,-.5,1],[.76,.89,-.6,1],[.32,.81,-.4,1],[0,.78,0,1]]
-        : [[.79,0,1,0],[.47,.22,1,.14],[.42,.84,1,0],[.45,1,1,0],[.36,1,0,1],[.34,.83,-1,0],[.29,.53,-1,0],[0,.47,0,1]];
+      const rings = [[.24,0,1,0],[.09,.38,1,0],[.14,.66,1,-.4],[.43,.78,.5,-1],[.81,.86,.6,-1],[1,1,1,-.6],[.96,1,-.5,1],[.76,.89,-.6,1],[.32,.81,-.4,1],[0,.78,0,1]];
       const base = verts.length/6;
       for (let k = 0; k < sides; k++) {
         const t = k*PI*2/sides, u = cos(t), w = sin(t);
         const flute = .06*cos(6*t+phase)+.045*sin(3*t);
-        const lip = cup ? .04*sin(6*t+phase)+.08*u : .13*sin(3*t+phase)+.08*cos(7*t);
+        const lip = .04*sin(6*t+phase)+.08*u-.13*roll()**2;
         for (let l = 0; l < rings.length; l++) {
           const [width,f,nr,nz] = rings[l], radius = r*width*(1+flute);
           const z = l ? h*f + r*lip*sstep(.65,1,f) : -8;
@@ -3760,6 +3849,43 @@ function vergeRocks(v,clear,N,cell,verts,ids,basalt) {
   }
 }
 
+// Stepped hexagonal columns: heights fall away from a peak set off the centre.
+function basaltColumns(verts, ids, roll, x, y, z, r, axis) {
+  const R = [4,3,2][gfxActive.terrain], p = r*1.5/(R+.5), top = r*(1.5+1.5*roll()), px = r*.5*(roll()-.5), py = r*.5*(roll()-.5);
+  for (let a = -R; a <= R; a++) for (let b = max(-R,-R-a); b <= min(R,R-a); b++) {
+    const ox = p*(a+b/2), oy = p*b*.866, fall = 1-hypot(ox-px,oy-py)/(r*1.65), f = fall*(.72+.5*roll());
+    if (f < .1) continue;
+    const cx = x+ox*cos(axis)-oy*sin(axis), cy = y+ox*sin(axis)+oy*cos(axis);
+    const h = top*ceil(f*7)/7+p*.35*roll(), rad = p*.57*(.93+.08*roll()), tip = p*.3*(roll()-.5), base = verts.length/6;
+    for (let k = 0; k < 6; k++) {
+      const t = axis+PI/6+k*PI/3, u = cos(t), w = sin(t);
+      verts.push(cx+rad*u,cy+rad*w,z-r-2,u,w,0, cx+rad*u,cy+rad*w,z+h-.1*p+tip*u,u,w,.1, cx+rad*.86*u,cy+rad*.86*w,z+h+tip*u,u*.3,w*.3,1, cx,cy,z+h,0,0,1);
+      const c = base+k*4, d = base+(k+1)%6*4;
+      for (let l = 1; l < 4; l++) ids.push(c+l-1,d+l-1,c+l, c+l,d+l-1,d+l);
+    }
+  }
+}
+// Leaning crags with ledges and chipped tops, flat in section, grown together at the foot.
+function basaltCrags(verts, ids, roll, x, y, z, r, axis) {
+  const count = [7,5,4][gfxActive.terrain], sides = [9,8,6][gfxActive.terrain], rows = [10,7,5][gfxActive.terrain], top = r*(1.7+1.4*roll());
+  for (let b = 0; b < count; b++) {
+    const t = axis+b*2.4, off = b ? r*(.45+.6*roll()) : 0, cx = x+off*cos(t), cy = y+off*sin(t);
+    const h = top*(b ? .22+.42*roll() : 1), long = r*(b ? .36+.28*roll() : .68), thin = long*(.55+.25*roll()), turn = axis+(b ? 1.4*(roll()-.5) : 0);
+    const lean = h*(.06+.16*roll()), way = b ? t : axis+1.1, base = verts.length/6, rib = [];
+    for (let k = 0; k < sides; k++) rib.push(.72+.5*roll());
+    for (let k = 0; k < sides; k++) {
+      const g = k*PI*2/sides, u = cos(g), w = sin(g), step = roll();
+      for (let l = 0; l < rows; l++) {
+        const f = l/(rows-1), ledge = mix(f,floor(f*3.4+step)/3.4,.55), wide = l === rows-1 ? 0 : (1.12*(1-clamp(ledge,0,1))**.9+.13)*rib[k]*(.8+.36*roll());
+        const ex = long*wide*u, ey = thin*wide*w, up = l ? h*(f+(l < rows-1 ? .5*(roll()-.5)/rows : 0)) : -r-2;
+        const nx = u*cos(turn)-w*sin(turn), ny = u*sin(turn)+w*cos(turn);
+        verts.push(cx+ex*cos(turn)-ey*sin(turn)+lean*f*f*cos(way),cy+ex*sin(turn)+ey*cos(turn)+lean*f*f*sin(way),z+up,nx,ny,.3);
+        const p = base+k*rows+l, q = base+(k+1)%sides*rows+l;
+        if (l) ids.push(p-1,q-1,p, p,q-1,q);
+      }
+    }
+  }
+}
 // Clusters of fractured basalt with offset, bevelled crowns and talus.
 function cinderStone(tr, v, clear, N, cell) {
   const verts = [], ids = [], step = ceil(21/cell);
@@ -3771,8 +3897,10 @@ function cinderStone(tr, v, clear, N, cell) {
     if (roll() > .47) continue;
     const x = v[a*6], y = v[a*6+1], z = v[a*6+2];
     const r = min((d-4)*.26, 1.1 + 7*roll()**2), h = r*(.55+3.1*roll()**2);
-    const axis = roll()*PI*2, tilt = .06+.16*roll();
-    for (let b = 0; b < [18,12,7][gfxActive.terrain]; b++) {
+    const axis = roll()*PI*2, tilt = .06+.16*roll(), kind = r > 1.6 ? roll() : 1;
+    if (kind < .4) basaltColumns(verts,ids,roll,x,y,z,r,axis);
+    else if (kind < .85) basaltCrags(verts,ids,roll,x,y,z,r,axis);
+    for (let b = kind < .85 ? 7 : 0; b < [18,12,7][gfxActive.terrain]; b++) {
       const angle = axis+b*2.4, spread = b ? .6+roll() : 0;
       const cx = x+r*cos(angle)*spread, cy = y+r*sin(angle)*spread;
       const size = b > 6 ? .08+.19*roll() : b ? .27+.39*roll() : 1;
@@ -3807,14 +3935,17 @@ function mojaveOnce(tr) {
   if (mojaveTrack !== tr) { mojaveCache = mojaveLand(tr); mojaveTrack = tr; }
   return mojaveCache;
 }
-function mojaveStone(tr, v, clear, N, cell) {
-  const verts = [], ids = [], detail = 2 - gfxActive.terrain, lerp = (a, b, t) => a+(b-a)*t;
-  const ground = (x, y) => {
+// Height of the terrain grid at a point
+function gridHeight(v, N, cell) {
+  const lerp = (a, b, t) => a+(b-a)*t;
+  return (x, y) => {
     const gx = clamp((x-v[0])/cell,0,N-1.001), gy = clamp((y-v[1])/cell,0,N-1.001), i = floor(gx), j = floor(gy), o = (j*(N+1)+i)*6+2, w = (N+1)*6;
     return lerp(lerp(v[o],v[o+6],gx-i),lerp(v[o+w],v[o+w+6],gx-i),gy-j);
   };
-  // Rings of `sides` points, joined upwards, with normals averaged over the faces.
-  function skin(sides, rows, at) {
+}
+// Rings of `sides` points, joined upwards, with normals averaged over the faces.
+function ringSkin(verts, ids) {
+  return (sides, rows, at) => {
     const base = verts.length/6, first = ids.length;
     for (let k = 0; k < sides; k++) for (let l = 0; l < rows; l++) {
       const [x,y,z] = at(k,l); verts.push(x,y,z,0,0,0);
@@ -3831,7 +3962,11 @@ function mojaveStone(tr, v, clear, N, cell) {
       const l = hypot(verts[o+3],verts[o+4],verts[o+5]) || 1;
       for (let i = 3; i < 6; i++) verts[o+i] /= l;
     }
-  }
+  };
+}
+function mojaveStone(tr, v, clear, N, cell) {
+  const verts = [], ids = [], detail = 2 - gfxActive.terrain, lerp = (a, b, t) => a+(b-a)*t;
+  const ground = gridHeight(v, N, cell), skin = ringSkin(verts, ids);
   function pillar(roll, x0, y0, z, axis, long, short, height, sides, beds, shoulder, taper) {
     const ax = cos(axis), ay = sin(axis), wall = 1-shoulder, rows = [], cuts = [0];
     for (let b = 0; b < beds; b++) cuts.push(cuts[b]+.6+.8*roll());
@@ -3902,8 +4037,100 @@ function mojaveStone(tr, v, clear, N, cell) {
   }
   return { verts, ids };
 }
+// Ice of NHX: leaning crystal clusters, towers of cubic blocks and split blades, with debris at the foot.
+function iceStone(tr, v, clear, N, cell) {
+  const verts = [], ids = [], detail = 2 - gfxActive.terrain;
+  const ground = gridHeight(v, N, cell), skin = ringSkin(verts, ids);
+  // Straight body along a leaning axis. rings: [share of length, width, sideways shift of the ring]
+  function shaft(x, y, z, turn, lean, toward, length, outline, rings, cut = 0) {
+    const l = hypot(lean,1), d = [lean*cos(toward)/l,lean*sin(toward)/l,1/l];
+    const k = cos(turn)*d[0]+sin(turn)*d[1], m = hypot(cos(turn)-d[0]*k,sin(turn)-d[1]*k,d[2]*k);
+    const u = [(cos(turn)-d[0]*k)/m,(sin(turn)-d[1]*k)/m,-d[2]*k/m];
+    const w = [d[1]*u[2]-d[2]*u[1],d[2]*u[0]-d[0]*u[2],d[0]*u[1]-d[1]*u[0]];
+    skin(outline.length, rings.length, (i,r) => {
+      const [t,s,shift = 0] = rings[r], a = outline[i][0]*s+shift*outline[0][0], b = outline[i][1]*s;
+      const along = length*t+(t > .5 ? cut*a : 0);
+      return [x+d[0]*along+u[0]*a+w[0]*b,y+d[1]*along+u[1]*a+w[1]*b,z+d[2]*along+u[2]*a+w[2]*b];
+    });
+  }
+  function crystal(roll, x, y, z, r, length, lean, toward) {
+    const outline = [];
+    for (let k = 0; k < 6; k++) { const t = k*TAU/6, q = r*(.88+.24*roll()); outline.push([q*cos(t),q*.82*sin(t)]); }
+    const neck = 1-min(.3,r*(1+.5*roll())/length), split = .3+.3*roll(), rings = [[-.25,1.06]];
+    if (detail && r > .7) rings.push([split,.99],[split+.012,.93]);
+    rings.push([neck,.88],[neck+(1-neck)*.68,.4,.16],[1,0,.24]);
+    shaft(x, y, z, roll()*TAU, lean, toward, length, outline, rings, .16*(roll()-.5));
+  }
+  function block(roll, x, y, z, turn, a, b, height, lean = 0, toward = 0) {
+    const c = detail ? .07+.06*roll() : 0, outline = detail
+      ? [[a,b*(1-c)],[a*(1-c),b],[-a*(1-c),b],[-a,b*(1-c)],[-a,-b*(1-c)],[-a*(1-c),-b],[a*(1-c),-b],[a,-b*(1-c)]]
+      : [[a,b],[-a,b],[-a,-b],[a,-b]];
+    for (const p of outline) { p[0] *= .96+.08*roll(); p[1] *= .96+.08*roll(); }
+    shaft(x, y, z, turn, lean, toward, height, outline, [[0,0],[0,.95],[.05,1],[.94,.98],[1,.92],[1,0]], .14*(roll()-.5));
+  }
+  // Low snow bank that seats a group in the slope
+  function bank(roll, x, y, reach, height) {
+    const wave = [roll()*TAU,roll()*TAU], fan = [[1.45,-.4],[1.2,.12],[.92,.5],[.6,.85],[.25,1]];
+    skin(detail ? 18 : 10, fan.length, (k,l) => {
+      const t = k*TAU/(detail ? 18 : 10), q = reach*fan[l][0]*(1+.13*cos(2*t+wave[0])+.09*cos(3*t+wave[1])), px = x+cos(t)*q, py = y+sin(t)*q;
+      return [px,py,ground(px,py)+height*fan[l][1]];
+    });
+  }
+  function debris(roll, x, y, r, reach, count) {
+    bank(roll, x, y, reach, r*.16);
+    for (let b = 0; b < count; b++) {
+      const t = roll()*TAU, far = reach*(.8+.5*roll()), size = r*(.05+.14*roll()**2);
+      const px = x+cos(t)*far, py = y+sin(t)*far, z = ground(px,py)-size*.5;
+      if (roll() < .55) block(roll, px, py, z, roll()*TAU, size, size*(.6+.4*roll()), size*(1.1+.7*roll()), .5*roll(), roll()*TAU);
+      else crystal(roll, px, py, z, size*.6, size*(2.4+2*roll()), .25+.7*roll(), t);
+    }
+  }
+  const step = ceil(19/cell);
+  for (let j = step; j < N; j += step) for (let i = step; i < N; i += step) {
+    const a = j*(N+1)+i, d = clear[a];
+    if (d < 8 || d >= 60) continue;
+    let seed = (tr.seed ^ (a*7919)) >>> 0;
+    const roll = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0)/4294967296;
+    const x = v[a*6], y = v[a*6+1], z = v[a*6+2];
+    if (roll() > .25 || z < -12) continue;
+    const r = min((d-5)*.29,1.2+7.5*roll()**2), pick = roll(), axis = roll()*TAU, near = d < 32;
+    if (pick < .34 && r > 1.6) {
+      // Cubic blocks in shrinking tiers
+      const tiers = r > 3 ? 4 : 3; let level = min(z,ground(x+r,y),ground(x-r,y),ground(x,y+r),ground(x,y-r))-.6;
+      for (let k = 0; k < tiers; k++) {
+        const half = r*(.94-.19*k), tall = half*(.8+.35*roll())+(k ? 0 : .6), top = k === tiers-1;
+        for (let q = 0; q < (top ? 1 : 4); q++) {
+          if (!top && k && roll() < .24) continue;
+          const u = top ? half*.3*(roll()-.5) : (q&1 ? 1 : -1)*half*(.47+.08*roll()), w = top ? half*.3*(roll()-.5) : (q&2 ? 1 : -1)*half*(.47+.08*roll()), size = top ? half*.72 : half*(.46+.13*roll());
+          block(roll, x+u*cos(axis)-w*sin(axis), y+u*sin(axis)+w*cos(axis), level-(k ? .12*half : 0), axis+.4*(roll()-.5), size, size*(.8+.35*roll()), tall*(.78+.5*roll()), .09*roll(), roll()*TAU);
+        }
+        level += tall*.94;
+      }
+      debris(roll, x, y, r, r*1.15, near ? 2+detail*3 : detail);
+    } else if (pick < .56 && r > 1.4) {
+      // Blades split off one broad slab, cut at a slant
+      const h = r*(1.7+1.1*roll()), lean = .06+.12*roll();
+      for (let k = 0; k < 2+min(detail,near ? 2 : 1); k++) {
+        const u = (k ? (k&1 ? 1 : -1)*(.5+.14*k) : 0)*r, w = k ? .3*(roll()-.5)*r : 0, wide = r*(k ? .3+.12*roll() : .46), c = .16+.1*roll();
+        const px = x+u*cos(axis)-w*sin(axis), py = y+u*sin(axis)+w*cos(axis), thick = wide*(.58+.2*roll()), tall = h*(k ? .4+.35*roll() : 1), split = .35+.25*roll();
+        shaft(px, py, ground(px,py)-.8, axis+.2*(roll()-.5), lean, axis+(k ? .5 : 0), tall, [[wide,thick*(1-c)],[wide*(1-c),thick],[-wide,thick*.9],[-wide*.94,-thick*(1-c)],[-wide*(1-c),-thick],[wide*.96,-thick*.92]],
+          [[-.2,1.05],[split,1],[split+.012,.93],[.93,.9],[1,.76],[1,0]], (roll() < .5 ? -1 : 1)*(.35+.4*roll()));
+      }
+      for (let k = 0; k < 1+detail; k++) { const t = roll()*TAU, px = x+cos(t)*r*.8, py = y+sin(t)*r*.8; crystal(roll, px, py, ground(px,py)-.4, r*(.12+.1*roll()), r*(.6+.8*roll()), .2+.3*roll(), t); }
+      debris(roll, x, y, r, r*1.2, near ? 1+detail*2 : detail);
+    } else {
+      // Crystals fanning out of one root
+      const count = 3+detail+floor(roll()*3), h = r*(1.7+1.2*roll());
+      for (let k = 0; k < count; k++) {
+        const t = axis+k*2.4, off = k ? r*(.34+.34*roll()) : 0, px = x+cos(t)*off, py = y+sin(t)*off;
+        crystal(roll, px, py, ground(px,py)-.5, r*(k ? .15+.17*roll() : .36), h*(k ? .32+.46*roll() : 1), k ? .16+.4*roll() : .1*roll(), t);
+      }
+      debris(roll, x, y, r, r*1.1, near ? 2+detail*2 : detail);
+    }
+  }
+  return { verts, ids };
+}
 function basinStone(tr, v, clear, N, cell) {
-  const ice = PLANETS[tr.planet].key === 'brine';
   const basalt = PLANETS[tr.planet].lava;
   const verts = [], ids = [], step = Math.ceil(19 / cell);
   const peaks = [];
@@ -3912,7 +4139,7 @@ function basinStone(tr, v, clear, N, cell) {
     const x = v[a * 6], y = v[a * 6 + 1], z = v[a * 6 + 2];
     let seed = (tr.seed ^ (a * 7919)) >>> 0;
     const roll = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    if (!interior && (roll() > (ice ? .25 : basalt ? .48 : .33) || z < -12)) return;
+    if (!interior && (roll() > (basalt ? .48 : .33) || z < -12)) return;
     const r = interior ? min((d-5)*.28,7+roll()*6) : min((d - 5) * .29, 1 + 8 * roll() ** 2);
     const h = r * (interior ? .94+.62*roll() : .6 + 2.4 * roll());
     if (basalt && r > 1.5) peaks.push({x,y,r});
@@ -3927,7 +4154,7 @@ function basinStone(tr, v, clear, N, cell) {
       const angle = shelf ? axis+(b===2 ? PI : 0)+.58*(roll()-.5) : roll() * PI * 2;
       const offset = rubble ? 1.4 * r : b ? (shelf ? 1.12 : 1)*r : 0;
       const cx = x + cos(angle) * offset, cy = y + sin(angle) * offset;
-      const sides = shelf ? 16+detail*8 : ice ? (b % 2 ? 4 : 6) : rubble ? 7 : 8 + detail * 4, base = verts.length / 6, height = h * size * (rubble ? .55 : 1);
+      const sides = shelf ? 16+detail*8 : rubble ? 7 : 8 + detail * 4, base = verts.length / 6, height = h * size * (rubble ? .55 : 1);
       const lean = shelf ? .04 : detail ? (roll() - .5) * .32 : .13;
       // Alternating ledges and undercuts follow the same bedding around a spire.
       const layers = [[1.45,-r-3,.18],[1,.26,.4],[.74,.87,.13],[.58,1,.64],[0,1,1]];
@@ -3938,21 +4165,19 @@ function basinStone(tr, v, clear, N, cell) {
       } else if (basalt) {
         layers.splice(0, layers.length, [1.32,-r-7,.1],[1,.19,.48],[.84,.32,.1],
           [.79,.57,.07],[.72,.76,.14],[.68,.98,.08],[.65,1,.95],[0,1,1]);
-      } else if (ice) {
-        layers.splice(0, layers.length, [1,-r-3,0],[.94,.92,0],[.86,1,.65],[0,1,1]);
       }
       for (let k = 0; k < sides; k++) {
         const t = angle + k * PI * 2 / sides, u = cos(t), w = sin(t);
         const flute = detail ? .12 * sin(3*t) + .09 * cos(5*t + angle) : 0;
-        const radius = r * size * (shelf ? .89+.19*roll()+.1*cos(4*t+axis)+.06*sin(7*t) : ice ? .68 : .75 + roll() * .4 + flute);
-        const top = height * (shelf ? .95+.09*roll()+.087*w+.055*cos(3*t) : ice ? 1 + .14 * u : .9 + roll() * .1 + (detail ? .085 * u : 0))
+        const radius = r * size * (shelf ? .89+.19*roll()+.1*cos(4*t+axis)+.06*sin(7*t) : .75 + roll() * .4 + flute);
+        const top = height * (shelf ? .95+.09*roll()+.087*w+.055*cos(3*t) : .9 + roll() * .1 + (detail ? .085 * u : 0))
           * (basalt ? 1+.17*cos(t+angle)+.065*sin(4*t+axis) : 1);
         const fault = shelf ? height*(.083*sin(3*t+axis)+.064*(roll()-.5)) : 0;
         const stretch = shelf ? .37*(u*ax+w*ay) : 0;
         let previous = Infinity;
         for (let l = 0; l < layers.length; l++) {
           const [width, level, up] = layers[l], dz = !l ? level : width ? top * level + fault*(1-level) : height;
-          const raw = width * radius * (shelf ? .93+.13*roll() : detail && !ice ? .96 + .08 * roll() : 1);
+          const raw = width * radius * (shelf ? .93+.13*roll() : detail ? .96 + .08 * roll() : 1);
           // Keep the upper faces receding even where individual slabs are chipped.
           const scale = basalt && level > .32 ? min(previous*.985,raw) : raw;
           previous = scale;
@@ -4039,31 +4264,92 @@ function fogmireLand(tr) {
   return land;
 }
 
-// Scalloped crowns with arched ribs rooted in the surrounding crust.
+// Walls of jointed ribs under a sagging hide roof, and low domes.
 function fogmireRibs(tr, v, clear, N, cell) {
-  const verts = [], ids = [], step = ceil(20/cell);
+  const verts = [], ids = [], domes = [], hollows = [], step = ceil(20/cell);
+  // rows of points going up a closed surface, counterclockwise from above
+  const skin = (sides, rows, at) => {
+    const base = verts.length/6;
+    for (let k = 0; k < sides; k++) for (let l = 0; l < rows; l++) {
+      const [x,y,z] = at(k*PI*2/sides,l), p = base+k*rows+l, q = base+(k+1)%sides*rows+l;
+      verts.push(x,y,z,0,0,0);
+      if (l) ids.push(p-1,q-1,p,p,q-1,q);
+    }
+    return base*6;
+  };
+  const RIB = [[1.46,0,1.8],[1.31,.06,1.35],[1.12,.15,1.05],[.94,.27,.92],[.82,.4,.9],[.79,.47,1.35],[.79,.505,1.35],[.8,.57,.9],[.86,.68,.9],[.95,.8,1],[1.03,.93,1.5]];
+  const RIB_LOW = [0,2,3,5,6,8,10].map((l) => RIB[l]);
+  const ROOF = [[.8,.92],[1.05,.915],[1.24,.9],[1.32,.915],[1.32,.95],[1.24,.985],[1.06,1.01],[.75,1.03],[.38,1.04],[0,1.04]];
+  const wallGrowth = (x, y, a, r, h, lean, roll) => {
+    const level = gfxActive.terrain, gx = clear[a+1]-clear[a-1], gy = clear[a+N+1]-clear[a-N-1], form = roll(), wall = form < .24, tower = !wall && form < .5, horn = !wall && !tower && form < .68, mesa = form >= .68 && form < .84;
+    const yaw = tower || mesa ? roll()*PI*2 : atan2(gy,gx)+PI/2+(roll()-.5)*(wall ? .9 : .4), cy = cos(yaw), sy = sin(yaw), phase = roll()*PI*2;
+    const room = (clear[a]-4)*.58, swing = roll();
+    const long = min(r*(wall ? 1.45+.5*swing : tower ? .58+.24*swing : horn ? 1.35+.3*swing : mesa ? 1+.25*swing : 1.05+.35*swing),room);
+    const deep = tower ? long*(.78+.22*roll()) : mesa ? long*(.8+.2*roll()) : r*(horn ? .36+.08*roll() : .5+.14*roll());
+    // horns curl their ends away from the road, waves lean over to one side
+    const bend = wall ? (roll()-.5)*1.3 : horn ? -2-1.1*roll() : (roll()-.5)*.5, push = wall || tower || horn || mesa ? 0 : r*(roll() < .5 ? -.75 : .6);
+    const lobe = mesa ? .17 : .05, tilt = (roll()-.5)*(tower ? .7 : .4);
+    h *= tower ? 1.25+.35*roll() : mesa ? .5+.25*roll() : horn ? .9+.3*roll() : 1;
+    const count = clamp(round((long+deep)*1.6),9,26), thick = 2.55*(long+deep)/count*.28;
+    const place = (t, width, f) => {
+      const grow = width*(1+lobe*sin(t*3+phase)+lobe*.5*sin(t*2-phase));
+      const u = cos(t)*long*grow, w = sin(t)*deep*grow+bend*deep*cos(t)**2*width+push*f*f;
+      return [x+u*cy-w*sy+r*lean*f, y+u*sy+w*cy];
+    };
+    const floorAt = (px, py) => { const g = a+round((px-x)/cell)+round((py-y)/cell)*(N+1); return min(v[6*a+2],v[6*g+2] ?? v[6*a+2]); };
+    const rootAt = (t, width) => { const [px,py] = place(t,width,0); return floorAt(px,py)-v[6*a+2]; };
+    const lift = (t, width, f = 1) => r*sstep(.25,.92,f)*(tilt*cos(t)*width+.11*sin(cos(t)*width*2.2+phase)+.035*sin(cos(t)*width*5-phase)+.04*sin(sin(t)*width*3-phase));
+    const z = v[6*a+2], rows = level ? RIB_LOW : RIB;
+    for (let k = 0; k < 96; k++) {
+      const [px,py] = place(k*PI/12,.35*(1+floor(k/24)),0), g = a+round((px-x)/cell)+round((py-y)/cell)*(N+1);
+      if (v[6*g+2] > z+h*.7) return;
+    }
+    const from = skin(level ? 14 : 28,level ? 5 : 20,(t,l) => {
+      const f = l/(level ? 4 : 19), p = place(t,.76-.16*sin(f*PI)+(level || l%2 ? 0 : .1),f);
+      return [p[0],p[1],z+h*f*.97+lift(t,.76,f)+rootAt(t,.8)*(1-f)**2-(l ? 0 : 2)];
+    });
+    hollows.push([from,verts.length]);
+    for (let k = 0; k < count; k++) {
+      const t = (k+(roll()-.5)*.35)*PI*2/count, size = thick*(.8+.45*roll()), knot = (roll()-.5)*.05, root = rootAt(t,1.46);
+      skin([6,5,4][level],rows.length,(e,l) => {
+        const [width,f,fat] = rows[l], g = f+(f > .4 && f < .6 ? knot : 0), p = place(t,width,g);
+        const px = p[0]+cos(e)*size*fat, py = p[1]+sin(e)*size*fat;
+        return [px,py,z+h*g*(1-.03*g)+lift(t,width,g)+root*(1-g)**2-(l ? 0 : 1.2)];
+      });
+    }
+    const edge = (t) => 1.08+.07*sin(t*2+phase)+.05*sin(t*5-phase*2)+.02*sin(t*11+phase)+.012*sin(t*17-phase);
+    skin([44,26,16][level],ROOF.length,(t,l) => {
+      const [width,f] = ROOF[l], p = place(t,width*(l ? edge(t) : 1),f), rim = 1-min(1,abs(l-3.5)/3);
+      return [p[0],p[1],z+h*.92+(f-.92)*max(h,r*1.9)+lift(t,width)-min(r,h*.55)*(rim*(.04+.035*sin(t*3+phase)+.018*sin(t*8-phase)+.01*sin(t*15+phase)))];
+    });
+    if (level < 2) for (let k = 0; k < (level ? 6 : 14); k++) {
+      const t = roll()*PI*2, p = place(t,1.3*edge(t),.87), len = h*(.08+.26*roll()**2), size = .05+.05*roll();
+      skin(4,3,(e,l) => [p[0]+cos(e)*size*l,p[1]+sin(e)*size*l,z+h*.89+lift(t,1.3)-len*[1,.45,0][l]]);
+    }
+  };
   for (let j = step; j < N; j += step) for (let i = step; i < N; i += step) {
     const a = j*(N+1)+i, d = clear[a], z = v[6*a+2];
     if (d < 8 || d >= 60 || z < -17) continue;
     let seed = (tr.seed ^ Math.imul(a,2654435761)) >>> 0;
     const roll = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0)/4294967296;
     if (roll() > .53) continue;
-    const x = v[6*a], y = v[6*a+1], tall = d > 21 && roll() < .46;
-    const r = min((d-4)*.43,tall ? 5+6*roll() : 1.4+4*roll());
-    const h = r*(tall ? 1.5+roll()*1.45 : .47+roll()*.52);
-    const ribs = 8+floor(roll()*6), sides = ribs*[6,4,3][gfxActive.terrain];
+    const x = v[6*a], y = v[6*a+1], tall = d > 21 && roll() < .6;
+    if (!tall && roll() > .42) continue;
+    const big = !tall && d > 13 && roll() < .42;
+    const r = min((d-4)*(big ? .62 : .43),tall ? 5+6*roll() : big ? 5+9*roll()**1.4 : 1.1+4*roll()**1.5);
+    const h = r*(tall ? 1.5+roll()*1.1 : .62+roll()*.36);
+    if (tall) { wallGrowth(x,y,a,r,h,(roll()-.5)*.4,roll); continue; }
+    const ribs = 8+floor(roll()*6), sides = ribs*[6,4,3][gfxActive.terrain], calm = big ? .4 : 1;
     const phase = roll()*PI*2, lean = (roll()-.5)*.54;
-    const rings = tall
-      ? [[1.55,0],[1.24,.05],[.83,.16],[.58,.34],[.51,.59],[.59,.78],[.82,.91],[.95,.96],[.91,1],[.56,1.04],[0,1.06]]
-      : [[1.35,0],[1,.13],[.88,.51],[.64,.85],[.35,.97],[0,1]];
+    const rings = [[1.2,0],[1.02,.07],[.97,.26],[.87,.5],[.71,.71],[.5,.87],[.26,.97],[0,1]];
     const base = verts.length/6;
     for (let k = 0; k < sides; k++) {
       const t = k*PI*2/sides, u = cos(t), w = sin(t);
       const rib = .5+.5*cos(ribs*t), wave = sin(t*3+phase)*.09+cos(t*2)*.12;
       for (let l = 0; l < rings.length; l++) {
         const [width,f] = rings[l], crown = sstep(.84,1,f);
-        const radius = r*width*(1+wave+(tall ? .19 : .07)*rib*(1-crown));
-        const dz = l ? h*f+width*r*(wave*.43+rib*.036)*f : -r-6;
+        const radius = r*width*(1+calm*(wave+.07*rib*(1-crown)));
+        const dz = l ? h*f+calm*width*r*(wave*.43+rib*.036)*f : -r-6;
         const p = base+(k*rings.length+l), q = base+((k+1)%sides*rings.length+l);
         const ox = radius*u+r*lean*f, oy = radius*w*.84;
         const foot = l ? z : min(z,v[6*(a+round(ox/cell)+round(oy/cell)*(N+1))+2]);
@@ -4071,6 +4357,7 @@ function fogmireRibs(tr, v, clear, N, cell) {
         if (l) { ids.push(p-1,q-1,p); if (width) ids.push(p,q-1,q); }
       }
     }
+    domes.push([base*6,verts.length,2*clamp(round(r/3.2),1,4)]);
   }
   // Area-weighted normals follow the fluting through the overhang.
   for (let i = 0; i < ids.length; i += 3) {
@@ -4085,6 +4372,9 @@ function fogmireRibs(tr, v, clear, N, cell) {
     const len = hypot(verts[p],verts[p+1],verts[p+2]) || 1;
     verts[p] /= len; verts[p+1] /= len; verts[p+2] /= len;
   }
+  // Short normals mark the dark hollow behind the ribs, long ones the honeycomb domes.
+  for (const [from,to] of hollows) for (let p = from; p < to; p += 6) { verts[p+3] *= .35; verts[p+4] *= .35; verts[p+5] *= .35; }
+  for (const [from,to,size] of domes) for (let p = from; p < to; p += 6) { verts[p+3] *= size; verts[p+4] *= size; verts[p+5] *= size; }
   return {verts,ids};
 }
 // Follow the connected bed of each jump trench. A nearby lower road acts
@@ -4178,6 +4468,17 @@ function infernoxLand(tr) {
   land.molten = infernoxPools(tr,H,N,cell);
   return land;
 }
+// Metres from a grid point to the road or the nearest stone, up to 48, kept in the length of its normal.
+function openGround(v, clear, verts, N, cell) {
+  const D = Float32Array.from(clear), W = N+1;
+  for (let o = 0; o < verts.length; o += 6) {
+    const a = round((verts[o+1]-v[1])/cell)*W+round((verts[o]-v[0])/cell);
+    if (verts[o+2] < v[a*6+2]) D[a] = 0;
+  }
+  for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) { const a = j*W+i; D[a] = min(D[a],D[a-1]+cell,D[a-W]+cell,D[a-W-1]+cell*1.4,D[a-W+1]+cell*1.4); }
+  for (let j = N-1; j > 0; j--) for (let i = N-1; i > 0; i--) { const a = j*W+i; D[a] = min(D[a],D[a+1]+cell,D[a+W]+cell,D[a+W+1]+cell*1.4,D[a+W-1]+cell*1.4); }
+  for (let a = 0; a < D.length; a++) { const k = 2-clamp(D[a],0,48)/48; v[a*6+3] *= k; v[a*6+4] *= k; v[a*6+5] *= k; }
+}
 function groundMesh(tr, basin = false) {
   const sink = groundSink(tr), span = tr.gspan, cx = tr.gx, cy = tr.gy, N = basin ? BASIN_N : TERR_N, cell = span / N;
   const cinder = basin && PLANETS[tr.planet].key === 'cinder';
@@ -4214,16 +4515,17 @@ function groundMesh(tr, basin = false) {
     }
   }
   if (basin) {
-    const { verts, ids } = (fogmire ? fogmireRibs : marsh ? verdigrisStacks : cinder ? cinderStone : lava || PLANETS[tr.planet].key === 'brine' ? basinStone : mojaveStone)(tr, v, clear, N, cell);
+    const { verts, ids } = (fogmire ? fogmireRibs : marsh ? verdigrisStacks : cinder ? cinderStone : lava ? basinStone : PLANETS[tr.planet].key === 'brine' ? iceStone : mojaveStone)(tr, v, clear, N, cell);
     if (lava) {
       vergeRocks(v,clear,N,cell,verts,ids,true);
       lavaBanks(v,H,molten,N,cell);
     }
+    if (cinder) openGround(v,clear,verts,N,cell);
     const all = new Float32Array(v.length + verts.length), ind = new Uint32Array(count + ids.length);
     all.set(v); all.set(verts, v.length); ind.set(ix.subarray(0, count));
     for (let k = 0; k < ids.length; k++) ind[count + k] = ids[k] + v.length / 6;
-    return { vb: vbuf(all), ib: vbuf(ind, BU.INDEX), n: ind.length, basin: true,
+    return { ...cellMesh(all, 6, ind), basin: true,
       mist: marsh || lava ? lakeMist(v,clear,N,cell,molten) : null };
   }
-  return { vb: vbuf(v), ib: vbuf(ix, BU.INDEX), n: ix.length };
+  return cellMesh(v, 6, ix);
 }

@@ -26,11 +26,19 @@ const PANO_MIST = { umbra: [10, 55], umbra2: [10, 55], verdigris: [8, 60], verdi
 const PANO_DEEP = { umbra: [.144,.017,.007], umbra2: [.115,.016,.009], brine: [0.56, 0.63, 0.64], brine2: [0.58, 0.63, 0.63], verdigris: [0.56, 0.63, 0.53], verdigris2: [0.56, 0.63, 0.53], ashfall: [0.06, 0.06, 0.13], ashfall2: [0.06, 0.06, 0.13] }; // 4th: mist density
 let skyRound = -1; // campaign round picks the horizon, -1: by seed
 const PV = (p, roundIndex = skyRound) => { const S = PLANETS[p].skies || [], q = +QS.get('sky'); return S.length ? S[q >= 1 && q <= S.length ? q - 1 : roundIndex >= 0 ? roundIndex % S.length : sceneTr ? (Math.imul(sceneTr.seed | 0, 0x9E3779B1) >>> 16) % S.length : 0] : ''; }; // current horizon name, '' for none
+// Ground beside the track or open air under it, by seed, apart from the picture.
+const landed = (tr) => {
+  const { key, skies = [] } = PLANETS[tr.planet], q = QS.get('land');
+  if (key === 'ochre' || key === 'umbra') return true;
+  if (!PANO[PV(tr.planet)]) return false;
+  if (q) return q === '1';
+  return skyRound >= 0 || QS.has('sky') ? PV(tr.planet) === skies[0] : !(Math.imul(tr.seed ^ 0x5BD1E995, 0x85EBCA6B) >>> 16 & 1);
+};
 const PANO_X = 900, PANO_AB = 2000; // canvas widths for the 2nd and 3rd size
 const sPano = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' }), sPanoC = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }), tNoPano = tex(1, 1, 'rgba8unorm', TU.TEXTURE_BINDING);
 const PANO_MIPS = 6;
 const sRock = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 });
-let rockTex = tex(1, 1, 'rgba8unorm-srgb', TU.TEXTURE_BINDING, { d: 2 }), rockReady = false, rockBusy = false;
+let rockTex = tex(1, 1, 'rgba8unorm-srgb', TU.TEXTURE_BINDING, { d: 2 }), rockReady = '', rockWant = '', rockBusy = false;
 const frameBGOf = (c, c2) => device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: frameU } }, { binding: 1, resource: sunV }, { binding: 2, resource: sShadow },
   { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap },
   { binding: 8, resource: rockTex.createView({ dimension: '2d-array' }) }, { binding: 9, resource: sRock }] });
@@ -63,13 +71,15 @@ async function skyBitmap(name, o) {
   const bmp = await createImageBitmap(await (await fetch(self.SKY[name])).blob(), { colorSpaceConversion: 'none', ...o }); delete self.SKY[name];
   return bmp;
 }
-// Sandstone and sand photos for NeoMojara: colour ratio in rgb, height in alpha
-async function rockLoad() {
-  if (rockReady || rockBusy || gfxActive.terrain !== 0) return;
+// Surface photos of a planet: colour ratio in rgb, height in alpha
+const ROCK_PHOTOS = { ochre: ['sky_sandstone1', 'sky_sandstone2', 'sky_sand'], brine: ['sky_ice1', 'sky_ice2'], cinder: ['sky_basalt1', 'sky_basalt2'], verdigris: ['sky_copper1', 'sky_copper2'], ashfall: ['sky_bone1', 'sky_bone2'], umbra: ['sky_clinker1', 'sky_clinker2', 'sky_scree'] };
+async function rockLoad(key) {
+  rockWant = key;
+  if (rockReady === key || rockBusy || gfxActive.terrain !== 0) return;
   rockBusy = true;
   let next;
   try {
-    const maps = await Promise.all(['sky_sandstone1', 'sky_sandstone2', 'sky_sand'].map((name) => skyBitmap(name, { premultiplyAlpha: 'none' })));
+    const maps = await Promise.all(ROCK_PHOTOS[key].map((name) => skyBitmap(name, { premultiplyAlpha: 'none' })));
     const size = maps[0].width, mips = Math.log2(size) + 1;
     next = tex(size, size, 'rgba8unorm-srgb', TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT, { d: maps.length, mips });
     const e = device.createCommandEncoder();
@@ -80,15 +90,15 @@ async function rockLoad() {
       bmp.close();
     });
     Q.submit([e.finish()]);
-    const old = rockTex; rockTex = next; next = null; rebindFrames(); rockReady = true;
+    const old = rockTex; rockTex = next; next = null; rebindFrames(); rockReady = key;
     setTimeout(() => old.destroy(), 500);
   } catch (e) { if (next) next.destroy(); console.warn('no rock photo: ' + e); }
-  finally { rockBusy = false; }
+  finally { rockBusy = false; if (rockWant !== key) rockLoad(rockWant); }
 }
 function panoSet(p, preloadRound) {
   const preload = preloadRound !== undefined;
   if (!preload) panoOn = -1;
-  if (PLANETS[p].key === 'ochre') rockLoad();
+  if (!preload && ROCK_PHOTOS[PLANETS[p].key]) rockLoad(PLANETS[p].key);
   const pv = PV(p, preloadRound); if (!PANO[pv]) return;
   const P = panos[pv] ??= { n: 0, split: 0, ts: [] }, use = () => { if (P.bg && sceneTr && sceneTr.planet === p && PV(p) === pv) { frameBG = P.bg; panoOn = p; } };
   // free the planet's other panoramas, on a phone and in the finale all the others
@@ -213,6 +223,7 @@ function sceneScale(scale) {
   sceneSize(true);
 }
 let smokeBG = null; const smokeBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: { sampleType: 'depth', multisampled: MSAA > 1 } }] }); // frame depth for smoke
+let tSmoke = null, smokeV = null, smokeUpBG = null; const smokeUpBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: { sampleType: 'depth', multisampled: MSAA > 1 } }, { binding: 1, visibility: SS.FRAGMENT, texture: { sampleType: 'float' } }] }); // smoke is drawn at half size
 let W = 0, Hh = 0, tMS = null, tHDR = null, tDepth = null, glow = [], compBG = null;
 const tBlack = tex(1, 1, HDR, TU.TEXTURE_BINDING);
 const postBG = (pipe, view) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: view }, { binding: 1, resource: sLin }] });
@@ -220,7 +231,7 @@ function sceneSize(force = false) {
   const dpr = min(devicePixelRatio || 1, 2) * UP, qw = QS.get('w'), qh = QS.get('h');
   const w = max(16, qw ? round(+qw * UP) : round(canvas.clientWidth * dpr)), h = max(16, qh ? round(+qh * UP) : round(canvas.clientHeight * dpr));
   if (!force && w === W && h === Hh) return;
-  W = w; Hh = h; const ow = FSR ? round(w / UP) : w, oh = FSR ? round(h / UP) : h; canvas.width = ow; canvas.height = oh; if (sceneTr) panoSet(sceneTr.planet);  for (const t of [tMS, tHDR, tDepth, tOff, ...glow.map((g) => g.t)]) if (t) t.destroy();
+  W = w; Hh = h; const ow = FSR ? round(w / UP) : w, oh = FSR ? round(h / UP) : h; canvas.width = ow; canvas.height = oh; if (sceneTr) panoSet(sceneTr.planet);  for (const t of [tMS, tHDR, tDepth, tSmoke, tOff, ...glow.map((g) => g.t)]) if (t) t.destroy();
   tHDR = tex(w, h, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   for (const target of aaTargets) target.destroy();
   aaTargets.length = aaGroups.length = 0;
@@ -241,6 +252,8 @@ function sceneSize(force = false) {
   tMS = MSAA > 1 ? tex(w, h, HDR, TU.RENDER_ATTACHMENT, { samples: MSAA }) : null;
   tDepth = tex(w, h, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { samples: MSAA });
   smokeBG = device.createBindGroup({ layout: smokeBGL, entries: [{ binding: 0, resource: tDepth.createView() }] });
+  tSmoke = tex((w + 1) >> 1, (h + 1) >> 1, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING); smokeV = tSmoke.createView();
+  smokeUpBG = device.createBindGroup({ layout: smokeUpBGL, entries: [{ binding: 0, resource: tDepth.createView() }, { binding: 1, resource: smokeV }] });
   if (OFF) tOff = tex(ow, oh, FMT, TU.RENDER_ATTACHMENT | TU.COPY_SRC);
   glow = [];
   for (let k = 0; k < BLOOM_LV; k++) { const t = tex(max(1, w >> (k + 1)), max(1, h >> (k + 1)), HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), v = t.createView(); glow.push({ t, v, down: null, up: null }); }
@@ -257,6 +270,9 @@ kitOf(0);
 const pSmoke = await (() => { const m = mod(SMOKE_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'smoke');
   return RP({ label: 'smoke', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })();
+const pSmokeUp = await (() => { const m = mod(SMOKE_UP_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'smoke up');
+  return RP({ label: 'smoke up', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeUpBGL] }), vertex: { module: m, entryPoint: 'vs' },
+    fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list' } }); })();
 const pSpray = await (() => {
   const module = mod(SPRAY_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'spray');
   return RP({label:'spray', layout:device.createPipelineLayout({bindGroupLayouts:[frameBGL,smokeBGL]}),
@@ -269,7 +285,7 @@ const gGate6 = mPack(gateMesh6(TRACK_HW)), gLamp6 = mPack(lampMesh6());
 const gGate5 = mPack(gateMesh5()), gLamp5 = mPack(lampMesh5()); // style 5: segmented ring and light channels
 const gGate3 = mPack(gateMesh3(TRACK_HW)), gLamp3 = mPack(lampMesh3()); // style 3: bronze arch, bell lamps
 const gGate2 = mPack(gateMesh2(TRACK_HW)); // style 2: ice gate
-const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map((P) => mPack(P.ice ? iceMesh() : P.lava ? poolMesh(P.oil) : oilMesh(P.oil))), gSlow = PLANETS.map(P => mPack(P.key === 'cinder' ? driftMesh(true,true) : P.key === 'ochre' ? driftMesh(true) : P.pool ? poolMesh(P.pool) : P.key === 'brine' ? driftMesh() : slowMesh(P.heap))), gItem = [oilMesh(), fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
+const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map(P => mPack(puddleMesh(PUDDLES[P.key]))), gSlow = PLANETS.map(P => mPack(P.key === 'cinder' ? driftMesh(true,true) : P.key === 'ochre' ? driftMesh(true) : P.pool ? puddleMesh(PUDDLES.toxic) : P.key === 'brine' ? driftMesh() : slowMesh(P.heap))), gItem = [null, fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
 const pAsh = FX_ASH ? await (() => { const m = mod(ASH_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'ash');
   return RP({ label: 'ash', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })() : null;
@@ -282,15 +298,37 @@ const gAsh = FX_ASH ? ashMesh(FX_ASH * 8) : null, gAshC = gAsh && { vb: gAsh.vb,
 let gSmoke = null, gRoad = null, gWall = null, gGround = null, sceneTr = null;
 const gateM = new Float32Array(16);
 const meshDrop = (list) => { for (const g of list) if (g) { g.vb.destroy(); g.ib.destroy(); } };
+// Is a box in view of the matrix at m in frameF
+function boxSeen(B, m) {
+  const M = frameF; let left = 0, right = 0, low = 0, high = 0, behind = 0;
+  for (let e = 0; e < 8; e++) {
+    const x = B[e & 1 ? 3 : 0], y = B[e & 2 ? 4 : 1], z = B[e & 4 ? 5 : 2];
+    const X = M[m] * x + M[m + 4] * y + M[m + 8] * z + M[m + 12], Y = M[m + 1] * x + M[m + 5] * y + M[m + 9] * z + M[m + 13], W = M[m + 3] * x + M[m + 7] * y + M[m + 11] * z + M[m + 15];
+    if (X < -W) left++; if (X > W) right++; if (Y < -W) low++; if (Y > W) high++; if (W <= 0) behind++;
+  }
+  return left < 8 && right < 8 && low < 8 && high < 8 && behind < 8;
+}
+const nearFirst = (a, b) => a[8] - b[8];
+// Draw the squares of a mesh that are in view, nearest first for the camera
+function drawParts(p, g, sun) {
+  p.setVertexBuffer(0, g.vb); p.setIndexBuffer(g.ib, 'uint32');
+  const seen = g.parts.filter(B => boxSeen(B, sun ? 32 : 0));
+  if (!sun) {
+    const x = frameF[48], y = frameF[49];
+    for (const B of seen) B[8] = hypot(max(B[0] - x, 0, x - B[3]), max(B[1] - y, 0, y - B[4]));
+    seen.sort(nearFirst);
+  }
+  for (const B of seen) p.drawIndexed(B[7], 1, B[6]);
+}
 // Build a track mesh by mesh, swap them in at the end.
 function* sceneParts(tr) {
   const made = [], style = roadStyle(tr.planet); let done = false;
   try {
     sceneTr = tr; panoSet(tr.planet);
     const road = roadMesh(tr); made.push(road); yield;
-    const wall = wallMesh(tr, groundSink(tr) + 1.6, style); made.push(wall); yield;
+    const wall = wallMesh(tr, groundSink(tr) + 1.6, style, PLANETS[tr.planet].key === 'brine' && landed(tr) ? mojaveOnce(tr).H : null); made.push(wall); yield;
     const smoke = style && style !== 5 && FX_SMOKE ? smokeMesh(tr, wall, PANO_MIST[PV(tr.planet)] ? (tr.lo ??= Math.min(...tr.pz)) - PANO_MIST[PV(tr.planet)][0] : null) : null;
-    const ground = PLANETS[tr.planet].key === 'ochre' || ['brine', 'cinder', 'verdigris', 'ashfall', 'umbra', 'umbra2'].includes(PV(tr.planet)) ? groundMesh(tr, true) : null;
+    const ground = landed(tr) ? groundMesh(tr, true) : null;
     meshDrop([gRoad, gWall, gGround, gGround?.mist, gSmoke]); gGround = ground; gRoad = road; gWall = wall; gSmoke = smoke; done = true;
   } finally { if (!done) meshDrop(made); }
   const a = atan2(tr.dy[0], tr.dx[0]) / 2; mat4Pose(gateM, 0, tr.px[0], tr.py[0], tr.pz[0], 0, 0, sin(a), cos(a));
@@ -603,9 +641,9 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
     frameF.set([T[a + IT_SD], -side, T[a] === IT_BACK ? -1 : 1, 1 - tr.kap[k] * side], 104 + 4 * frameF[65]++);
   }
   frameF[136] = gfxActive.distance / 100;
-  frameF[137] = panoOn === tr.planet && PV(panoOn) === 'mojave2' ? 1 : 0;
+  frameF[137] = panoOn === tr.planet && (PV(panoOn) === 'mojave2' || gGround && PLANETS[tr.planet].key === 'verdigris') ? 1 : 0;
   frameF[138] = trailTex.width / 1024;
-  frameF[139] = rockReady && PLANETS[tr.planet].key === 'ochre' ? 1 : 0;
+  frameF[139] = rockReady !== PLANETS[tr.planet].key ? 0 : rockReady === 'brine' ? -1 : 1;
   // Paint windblown grains into the road itself, including on banked bends.
   frameF.fill(0,236);
   const hasDrifts = loosePlanet(tr);
@@ -754,7 +792,8 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
         const sp = kind && kind !== 5 ? time * 1.7 + e : e * 2.4, cs = cos(sp / 2), sn = sin(sp / 2), up = flat ? 0 : 0.8 + 0.08 * sin(time * 2.2 + e);
         mat4Pose(instF, k * INST_F, T[a + IT_X] + nx * up, T[a + IT_X + 1] + ny * up, pz + nz * up, ax * cs + ay * sn, ay * cs - ax * sn, aw * sn, aw * cs);
         if (size < 1) for (let j = 0; j < 12; j++) instF[k * INST_F + j] *= size;
-        instF.set([1, 1, 1, 0], k * INST_F + 16); instPlain(k); k++;
+        const P = PLANETS[race.track.planet], puddle = kind === 0 ? PUDDLES[P.key] : kind === 5 && P.pool ? PUDDLES.toxic : null;
+        instF.set(puddle ? [...puddle[1].map(c => c*puddle[2]), puddle[3]] : [1, 1, 1, 0], k * INST_F + 16); instPlain(k); k++;
       }
     }
     iItem[8] = k; }
@@ -875,15 +914,15 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
     if (nMine) { p.setVertexBuffer(0, gMine.vb); p.setIndexBuffer(gMine.ib, 'uint32'); p.drawIndexed(gMine.n, nMine, 0, 0, iMine); }
     if (nMine2) { p.setVertexBuffer(0, gMine2.vb); p.setIndexBuffer(gMine2.ib, 'uint32'); p.drawIndexed(gMine2.n, nMine2, 0, 0, iMine2); }
     if (nMine3) { p.setVertexBuffer(0, gMine3.vb); p.setIndexBuffer(gMine3.ib, 'uint32'); p.drawIndexed(gMine3.n, nMine3, 0, 0, iMine3); }
-    { const pl = clamp(race.track.planet | 0, 0, PLANETS.length - 1); for (let q = 0; q < 8; q++) if (!(deferDrifts && q === 5) && iItem[q + 1] > iItem[q]) part(q === 0 ? gOil[pl] : q === 5 ? gSlow[pl] : gItem[q], iItem[q + 1] - iItem[q], iItem[q]); }
+    { const pl = clamp(race.track.planet | 0, 0, PLANETS.length - 1); for (let q = 1; q < 8; q++) if (!(q === 5 && (deferDrifts || PLANETS[pl].pool)) && iItem[q + 1] > iItem[q]) part(q === 5 ? gSlow[pl] : gItem[q], iItem[q + 1] - iItem[q], iItem[q]); }
   };
   const drawPlain = (p, g) => { p.setVertexBuffer(0, g.vb); p.setIndexBuffer(g.ib, 'uint32'); p.drawIndexed(g.n); };
   if (SH_N && !cam.shotsOnly) {
     const p = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: sunV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     p.setBindGroup(0, shadowBG);
     p.setPipeline(pShMesh); drawMeshes(p);
-    p.setPipeline(pShPlain); drawPlain(p, gWall); drawPlain(p, gRoad); // road casts shadow too
-    if (gGround?.basin) { p.setPipeline(pShGround); drawPlain(p, gGround); }
+    p.setPipeline(pShPlain); drawParts(p, gWall, true); drawParts(p, gRoad, true); // road casts shadow too
+    if (gGround?.basin) { p.setPipeline(pShGround); drawParts(p, gGround, true); }
     p.end();
   }
   {
@@ -895,11 +934,11 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
     p.setPipeline(pMesh); drawMeshes(p, true);
     if (!cam.shotsOnly) {
       // Photo stone is costly: draw it last, where the ground already hides its buried part
-      const wallsLast = frameF[139] > .5;
-      if (!wallsLast) { p.setPipeline(pWall); drawPlain(p, gWall); }
-      p.setPipeline(pRoad); drawPlain(p, gRoad);
-      if (gGround || !PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawPlain(p, gGround); }
-      if (wallsLast) { p.setPipeline(pWall); drawPlain(p, gWall); }
+      const wallsLast = frameF[139] !== 0;
+      if (!wallsLast) { p.setPipeline(pWall); drawParts(p, gWall); }
+      p.setPipeline(pRoad); drawParts(p, gRoad);
+      if (gGround || !PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawParts(p, gGround); }
+      if (wallsLast) { p.setPipeline(pWall); drawParts(p, gWall); }
       p.setPipeline(pSky); p.draw(3);
       // The road colour underneath includes the actual scatter, tyre marks and shadows.
       if (softDrifts) {
@@ -908,14 +947,31 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
         p.setVertexBuffer(0,g.vb); p.setIndexBuffer(g.ib,'uint32');
         p.drawIndexed(g.n, iItem[6]-iItem[5], 0, 0, iItem[5]);
       }
+      // Puddles blend their shore into the road.
+      for (const q of [0,5]) if (iItem[q+1] > iItem[q] && (!q || PLANETS[tr.planet].pool)) {
+        const g = q ? gSlow[tr.planet] : gOil[tr.planet];
+        p.setPipeline(pDrift); p.setVertexBuffer(1, instB);
+        p.setVertexBuffer(0,g.vb); p.setIndexBuffer(g.ib,'uint32');
+        p.drawIndexed(g.n, iItem[q+1]-iItem[q], 0, 0, iItem[q]);
+      }
       const bars = showBars ? hudBars(race, cars, barData) : 0;
       if (bars) { device.queue.writeBuffer(barBuffer, 0, barData, 0, bars * 10); p.setPipeline(pBar); p.setVertexBuffer(0, barBuffer); p.draw(4, bars); }
     }
     p.end();
     { const sm = gSmoke && QS.get('smoke') !== '0', ash = gAsh && roadStyle(sceneTr.planet);
-      if (!cam.shotsOnly && (sm || gGround?.mist || ash || plumeCount || sprayCount)) { const s = e.beginRenderPass({ colorAttachments: [{ view: hdrV, loadOp: 'load', storeOp: 'store' }] }); s.setBindGroup(0, frameBG); s.setBindGroup(1, smokeBG);
-        if (gGround?.mist) { s.setPipeline(pSmoke); drawPlain(s,gGround.mist); }
-        if (sm) { s.setPipeline(pSmoke); drawPlain(s, gSmoke); } if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : ash === 6 ? gAshF : gAshC); }
+      if (!cam.shotsOnly && (sm || gGround?.mist || ash || plumeCount || sprayCount)) {
+        const soft = sm || gGround?.mist;
+        if (soft) {
+          const s = e.beginRenderPass({ colorAttachments: [{ view: smokeV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+          s.setViewport(0, 0, W / 2, Hh / 2, 0, 1); s.setBindGroup(0, frameBG); s.setBindGroup(1, smokeBG); s.setPipeline(pSmoke);
+          if (gGround?.mist) drawPlain(s, gGround.mist);
+          if (sm) drawPlain(s, gSmoke);
+          s.end();
+        }
+        const s = e.beginRenderPass({ colorAttachments: [{ view: hdrV, loadOp: 'load', storeOp: 'store' }] }); s.setBindGroup(0, frameBG);
+        if (soft) { s.setPipeline(pSmokeUp); s.setBindGroup(1, smokeUpBG); s.draw(3); }
+        s.setBindGroup(1, smokeBG);
+        if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : ash === 6 ? gAshF : gAshC); }
         if (sprayCount) { s.setPipeline(pSpray); s.setVertexBuffer(0,sprayBuffer); s.draw(4,sprayCount); }
         if (plumeCount) { s.setPipeline(pPlume); s.setVertexBuffer(0,plumeBuffer); s.draw(4,plumeCount); }
         s.end(); } } // translucent, drawn last

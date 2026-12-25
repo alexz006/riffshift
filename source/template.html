@@ -163,16 +163,12 @@ select option { color: #1a0f0c; }
 #hgn { color: #ff8a5c; } #hmn { color: #ffd166; } #hnt { color: #9fd8ff; }
 #hn b { left: 0; top: 0; padding-bottom: .15rem; font-size: max(12px, 1rem); font-weight: 800; white-space: nowrap; will-change: transform; }
 #hn b.life:after { content: ""; display: block; width: 3.4rem; height: .34rem; margin: .1rem auto 0; border: 1px solid transparent; }
-#hp { display: none; position: absolute; left: 1.2rem; bottom: 15rem; pointer-events: auto; padding: .45rem .8rem; border: 0; border-radius: .6rem; background: #1a0f0c99; color: inherit; font: inherit; font-size: .8rem; cursor: pointer; }
-#hp:hover { background: #1a0f0ccc; }
 body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw); }
 #hm { position: absolute; left: 1.2rem; bottom: 1.2rem; width: var(--map-width); height: var(--map-width); }
 #hm, #mapPreview { opacity: var(--map-opacity, 1); }
-#h[data-map=bl] #hp, #h[data-map=auto] #hp { bottom: calc(var(--map-width) + 2rem); }
 [data-map=tr] #hm, [data-map=br] #hm { left: auto; right: 1.2rem; }
 [data-map=tl] #hm, [data-map=tr] #hm, .t [data-map=auto] #hm { top: 6.2rem; bottom: auto; transform: translateY(var(--map-lift, 0%)); }
 [data-map=br] #hm { bottom: 7rem; }
-[data-map=tl] #hp, [data-map=tr] #hp, [data-map=br] #hp { bottom: 1.2rem; }
 @media (max-width: 850px) {
   [data-map=tr] #hm { top: 10rem; }
   [data-map=tr] #hm, [data-map=br] #hm { width: min(var(--map-width), 100vh - 17.5rem); height: min(var(--map-width), 100vh - 17.5rem); }
@@ -218,8 +214,6 @@ body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw)
 .t .pp em { width: .26rem; }
 .t #ht span + span { display: none; }
 .t body { --map-width: min(calc(9rem * var(--map-scale,1)), 100vh - 19rem, 32vw); }
-.t #h[data-map] #hp { top: 7rem; bottom: auto; }
-.t [data-map=tl] #hp, .t [data-map=auto] #hp, .t [data-map=bl] #hp { left: calc(min(13.5rem, 9rem * var(--map-scale,1)) + 2rem); }
 .t [data-map=tr] #hm { top: 6.2rem; right: 11.6rem; }
 .t [data-map=bl] #hm { bottom: 12.5rem; }
 .t [data-map=br] #hm { bottom: 15.6rem; }
@@ -486,7 +480,6 @@ body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw)
   <div class=hb id=hs><span id=hg>N</span><b id=hsv>0</b> <small>km/h</small><i><u id=hr></u></i></div>
   <div class=hb id=ha><span class=hk title=Armour><span class=ic data-ic=shield></span><i><u id=hal></u></i></span><span class=hk title=Gun><span class=ic data-ic=gun></span><span class=pp id=hgn></span></span><span class=hk title=Mines><span class=ic data-ic=mine></span><span class=pp id=hmn></span></span><span class=hk title=Booster><span class=ic data-ic=boost></span><span class=pp id=hnt></span></span><span id=hextra></span></div>
   <canvas id=hm></canvas>
-  <button id=hp type=button title="Copy where the car is now">Copy place</button>
   <div id=hc></div>
   <div id=hw>Wrong way</div>
   <div id=f><h2 id=fh>Finished</h2><div id=ft></div><div id=fs></div><div id=podium></div><nav><button id=fa class=a>Race again</button><button id=fm>Menu</button></nav></div>
