@@ -59,7 +59,7 @@ const o = setup(); await o.start();
   for (const set of [{ len:-6 }, { len:4 }, { len:1.5 }, { wid:-3 }, { wid:8 }, { wid:'1' }, { bots: -2 }, { bots: 8 }, { bots: 1.5 }, { bots: false }, { laps: 2 }, { laps: '3' }, { players: 9 }, { players: 1 }, { players: 2.5 }, { planet: 6 }, { planet: -2 }, { level: 3 }, { level: -1 }, { open: 'yes' }, { open: 1 }]) { a.send({ t: 'create', ...set }); errs.push((await a.wait('err')).code); }
   check(errs.every((e) => e === 'set') && o.net.stats().rooms === 0, 'settings outside the list make no room', `${errs.length} kinds`);
   a.send({ t: 'create', open: true, planet: 4, laps: 5, players: 3, level: 2, seed: 1, cars: 99, botRules: {} }); await o.until(() => a.room && a.room.code, 'room');
-  check(JSON.stringify(a.room.set) === JSON.stringify({ ...S.TRACK_DEFAULT, open: true, planet: 4, laps: 5, players: 3, level: 2, bots: -1 }) && a.room.planet === 4 && a.room.seed === 735398854 && !a.room.quick, 'a room takes the listed settings; the server names the circuit', `seed ${a.room.seed}`);
+  check(JSON.stringify(a.room.set) === JSON.stringify({ len: -5, wid: 7, open: true, planet: 4, laps: 5, players: 3, level: 2, bots: -1 }) && a.room.planet === 4 && a.room.seed === 735398854 && !a.room.quick, 'a room takes the listed settings; the server names the circuit', `seed ${a.room.seed}`);
   const b = await o.player('Guest'); b.send({ t: 'join', code: a.room.code }); await b.in(a.room.code);
   b.send({ t: 'set', laps: 1 }); const guest = (await b.wait('err')).code;
   b.send({ t: 'ready', on: true }); await o.until(() => a.room.left === LIMITS.ready, 'minute'); a.send({ t: 'set', laps: 1 }); const locked = (await a.wait('err')).code;
@@ -124,7 +124,7 @@ const o = setup(); await o.start();
   const pub = await o.player('Public'); pub.send({ t: 'create', open: true, laps: 1, planet: 4 }); await o.until(() => pub.room, 'public');
   const q1 = await o.player('Quick 1'); q1.send({ t: 'quick', len:3, wid:-2 }); await o.until(() => q1.room, 'quick room'); q1.send({ t: 'rooms' }); const list = (await q1.wait('rooms')).list;
   check(list.length === 2 && list.every((r) => r.code !== priv.room.code) && list.find((r) => r.code === pub.room.code).laps === 1 && list.find((r) => r.code === q1.room.code).quick && list.every((r) => r.phase === 'lobby' && r.people === 1 && r.players === STANDARD.players), 'the list shows open rooms only, with their settings and people');
-  check(q1.room.set.len === -2 && q1.room.set.wid === 2 && q1.room.quick && q1.room.set.open && q1.room.set.laps === STANDARD.laps && q1.room.set.level === STANDARD.level, 'Quick Race without rooms opens a standard public room');
+  check(q1.room.set.len === -5 && q1.room.set.wid === 7 && q1.room.quick && q1.room.set.open && q1.room.set.laps === STANDARD.laps && q1.room.set.level === STANDARD.level, 'Quick Race without rooms opens a standard public room');
   const q2 = await o.player('Quick 2'); q2.send({ t: 'quick' }); await q2.in(q1.room.code);
   check(q2.room.seats.length === 2, 'the next Quick Race joins that lobby, not the custom public room');
   q2.send({ t: 'leave' }); await o.until(() => q1.room.seats.length === 1, 'q2 left');

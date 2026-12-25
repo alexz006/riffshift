@@ -37,11 +37,12 @@ function gfxSave(g) {
   keep('scrapBoot', '0');
 }
 function gfxRecover() { gfxSave(gfxPreset(Math.min(2, LV + 1))); }
-if (kept('scrapBoot', '0') === '1' && !QS.has('lv')) { gfxRecover(); LV = Math.min(2, LV + 1); }
+// Only an interrupted renderer startup warrants lowering quality. Older builds
+// set '1' before the browser even supplied a graphics device.
+if (kept('scrapBoot', '0') === 'render' && !QS.has('lv')) { gfxRecover(); LV = Math.min(2, LV + 1); }
 const gfxActive = gfxLoad(LV);
 let gfxPick = { ...gfxActive };
 const gfxChanged = () => Object.keys(gfxActive).some(k => gfxActive[k] !== gfxPick[k]);
-keep('scrapBoot', '1');
 if (!QS.has('lv')) keep('scrapLv', LV);
 const SH_N = [4096, 2048, 0][gfxActive.shadows];
 const SH_SPAN = [150, 110, 0][gfxActive.shadows];

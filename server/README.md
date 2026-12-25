@@ -116,7 +116,7 @@ The events are final. They are: a wrecked car, a lap and a finish (`EV_WRECK`, `
 ## Room rules
 
 - Quick Race and rooms draw from the same 72 circuits. A room with a fixed planet draws from its 12 layouts.
-- `len` is an integer from −5 to 3 representing −30% to +50% in steps of 10% of the default lap. `wid` is an integer from −2 to 7 in steps of 2 m from a 16 m road. Quick Race and new rooms default to `len=-2` and `wid=2` (0%, 20 m). Clients use the room settings for the preview and the server's load message for the race.
+- `len` is an integer from −5 to 3 representing −30% to +50% in steps of 10% of the default lap. `wid` is an integer from −2 to 7 in steps of 2 m from a 16 m road. Quick Race and new rooms default to `len=-5` and `wid=7` (−30%, 30 m). Clients use the room settings for the preview and the server's load message for the race.
 - The server prepares default circuits at startup. A worker builds custom circuits when the race enters the load phase. Up to 32 custom circuits are cached.
 - Quick Race has a maximum of eight players and three laps. Veteran bots fill the free places.
 - In all network races, the cars of the players and the bots have all upgrades: level III parts and all charges (`netDesc`). The Stallion has a fixed configuration.

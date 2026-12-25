@@ -1,7 +1,7 @@
 // Multiplayer menu: nick, Quick Race, rooms, the room lobby.
 const MP_NICK = /^[A-Za-z0-9 _-]{3,16}$/, MP_TEXT = { duel: 'Two players must load to race without bots', nick: 'Nick: 3 to 16 letters, digits, spaces, _ or -', code: 'No room with this code', full: 'The room is full', version: 'The game was updated: reload the page', idle: 'Removed for inactivity', lost: 'Connection lost', restart: SERVER_RESTART, off: 'Server unavailable', load: 'Nobody loaded the circuit in time', cancel: 'Start cancelled', expired: 'Session expired', limit: 'Too many tries: wait a minute', car: 'The Stallion takes ' + MUSTANG_POINTS + ' points from Quick race', busy: 'This player is already in a race', profile: RIDER_TEXT.out, out: RIDER_TEXT.out, base: RIDER_TEXT.base };
 let mpNick = kept('scrapNick', '') || 'Guest-' + (1000 + floor(Math.random() * 9000)), mpCode = '', mpMsg = '', mpRoom = null, mpList = null, mpOffer = null, mpWatch = null, mpWant = null, mpAt = 0, mpAll = false;
-const mpSet = { ...TRACK_DEFAULT, open: true, planet: -1, laps: 3, players: 8, level: 0, bots: -1 };
+const mpSet = { len: TRACK_LIMITS.len[0], wid: TRACK_LIMITS.wid[1], open: true, planet: -1, laps: 3, players: 8, level: 0, bots: -1 };
 const mpOn = () => body.className === 'k' && campScr.startsWith('mp'), mpRedraw = () => { if (!mpOn()) return; const at = ($('cg').querySelector('[data-keep]') || {}).scrollTop; campDraw(); const box = $('cg').querySelector('[data-keep]'); if (box && at) box.scrollTop = at; };
 const mpMine = () => mpRoom && mpRoom.seats.find((x) => x.id === net.id);
 // Options keep the screen to go back to. Server news changes it without closing them.

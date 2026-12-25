@@ -12,7 +12,8 @@ const frameBGL = device.createBindGroupLayout({ entries: [
   { binding: 2, visibility: SS.FRAGMENT, sampler: { type: 'comparison' } },
   { binding: 3, visibility: SS.FRAGMENT, texture: {} }, { binding: 4, visibility: SS.FRAGMENT, sampler: {} },
   { binding: 5, visibility: SS.FRAGMENT, texture: {} }, { binding: 6, visibility: SS.FRAGMENT, sampler: {} },
-  { binding: 7, visibility: SS.FRAGMENT, texture: {} }] });
+  { binding: 7, visibility: SS.FRAGMENT, texture: {} },
+  { binding: 8, visibility: SS.FRAGMENT, texture: { viewDimension: '2d-array' } }, { binding: 9, visibility: SS.FRAGMENT, sampler: {} }] });
 const shadowBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.VERTEX, buffer: {} }] });
 const frameLay = device.createPipelineLayout({ bindGroupLayouts: [frameBGL] }), shadowLay = device.createPipelineLayout({ bindGroupLayouts: [shadowBGL] });
 const tSun = tex(max(SH_N, 1), max(SH_N, 1), DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), sunV = tSun.createView();
@@ -28,8 +29,11 @@ const PV = (p, roundIndex = skyRound) => { const S = PLANETS[p].skies || [], q =
 const PANO_X = 900, PANO_AB = 2000; // canvas widths for the 2nd and 3rd size
 const sPano = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' }), sPanoC = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' }), tNoPano = tex(1, 1, 'rgba8unorm', TU.TEXTURE_BINDING);
 const PANO_MIPS = 6;
+const sRock = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 });
+let rockTex = tex(1, 1, 'rgba8unorm-srgb', TU.TEXTURE_BINDING, { d: 2 }), rockReady = false, rockBusy = false;
 const frameBGOf = (c, c2) => device.createBindGroup({ layout: frameBGL, entries: [{ binding: 0, resource: { buffer: frameU } }, { binding: 1, resource: sunV }, { binding: 2, resource: sShadow },
-  { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap }] });
+  { binding: 3, resource: c }, { binding: 4, resource: sPano }, { binding: 5, resource: c2 }, { binding: 6, resource: sPanoC }, { binding: 7, resource: trailMap },
+  { binding: 8, resource: rockTex.createView({ dimension: '2d-array' }) }, { binding: 9, resource: sRock }] });
 let frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView()), frameBG = frameBG0, panoOn = -1; // frameBG0: no panorama
 async function resizeTrails(distance) {
   device.pushErrorScope('out-of-memory');
@@ -39,7 +43,11 @@ async function resizeTrails(distance) {
   const old = trailTex;
   trailTex = next;
   trailMap = next.createView();
-  // All cached panorama groups also sample the shared print map.
+  rebindFrames();
+  old.destroy();
+}
+// All cached panorama groups also sample the shared print map and rock photo.
+function rebindFrames() {
   const active = frameBG;
   frameBG0 = frameBGOf(tNoPano.createView(), tNoPano.createView());
   frameBG = frameBG0;
@@ -49,19 +57,45 @@ async function resizeTrails(distance) {
     P.bg = frameBGOf(P.ts[0].createView(), P.ts[P.ts.length - 1].createView());
     if (current) frameBG = P.bg;
   }
-  old.destroy();
+}
+async function skyBitmap(name, o) {
+  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = ver('sky/' + name + '.js'); s.onload = ok; s.onerror = () => no(name + '.js is not there'); document.head.append(s); });
+  const bmp = await createImageBitmap(await (await fetch(self.SKY[name])).blob(), { colorSpaceConversion: 'none', ...o }); delete self.SKY[name];
+  return bmp;
+}
+// Sandstone and sand photos for NeoMojara: colour ratio in rgb, height in alpha
+async function rockLoad() {
+  if (rockReady || rockBusy || gfxActive.terrain !== 0) return;
+  rockBusy = true;
+  let next;
+  try {
+    const maps = await Promise.all(['sky_sandstone1', 'sky_sandstone2', 'sky_sand'].map((name) => skyBitmap(name, { premultiplyAlpha: 'none' })));
+    const size = maps[0].width, mips = Math.log2(size) + 1;
+    next = tex(size, size, 'rgba8unorm-srgb', TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT, { d: maps.length, mips });
+    const e = device.createCommandEncoder();
+    maps.forEach((bmp, z) => {
+      const view = (l) => next.createView({ dimension: '2d', baseArrayLayer: z, arrayLayerCount: 1, baseMipLevel: l, mipLevelCount: 1 });
+      Q.copyExternalImageToTexture({ source: bmp }, { texture: next, origin: [0, 0, z] }, [size, size]);
+      for (let l = 1; l < mips; l++) { const p = e.beginRenderPass({ colorAttachments: [{ view: view(l), loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(pHalf); p.setBindGroup(0, postBG(pHalf, view(l - 1))); p.draw(3); p.end(); }
+      bmp.close();
+    });
+    Q.submit([e.finish()]);
+    const old = rockTex; rockTex = next; next = null; rebindFrames(); rockReady = true;
+    setTimeout(() => old.destroy(), 500);
+  } catch (e) { if (next) next.destroy(); console.warn('no rock photo: ' + e); }
+  finally { rockBusy = false; }
 }
 function panoSet(p, preloadRound) {
   const preload = preloadRound !== undefined;
   if (!preload) panoOn = -1;
+  if (PLANETS[p].key === 'ochre') rockLoad();
   const pv = PV(p, preloadRound); if (!PANO[pv]) return;
   const P = panos[pv] ??= { n: 0, split: 0, ts: [] }, use = () => { if (P.bg && sceneTr && sceneTr.planet === p && PV(p) === pv) { frameBG = P.bg; panoOn = p; } };
   // free the planet's other panoramas, on a phone and in the finale all the others
   if (!preload) for (const o of touchOn || endingOn || trailerFrame ? Object.keys(panos) : PLANETS[p].skies) if (o !== pv && panos[o] && !panos[o].busy) { const ts = panos[o].ts; if (frameBG === panos[o].bg) frameBG = frameBG0; delete panos[o]; setTimeout(() => { for (const x of ts) x.destroy(); }, 500); }
   // n: size held 1..3, split: two halves, ts: textures
   const get = async (name) => {
-    await new Promise((ok, no) => { const s = document.createElement('script'); s.src = ver('sky/' + name + '.js'); s.onload = ok; s.onerror = () => no(name + '.js is not there'); document.head.append(s); });
-    const bmp = await createImageBitmap(await (await fetch(self.SKY[name])).blob(), { colorSpaceConversion: 'none' }); delete self.SKY[name];
+    const bmp = await skyBitmap(name);
     const t = tex(bmp.width, bmp.height, 'rgba8unorm-srgb', TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT, { mips: PANO_MIPS });
     Q.copyExternalImageToTexture({ source: bmp }, { texture: t }, [bmp.width, bmp.height]);
     // smaller copies for ground seen at a low angle
@@ -571,6 +605,7 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
   frameF[136] = gfxActive.distance / 100;
   frameF[137] = panoOn === tr.planet && PV(panoOn) === 'mojave2' ? 1 : 0;
   frameF[138] = trailTex.width / 1024;
+  frameF[139] = rockReady && PLANETS[tr.planet].key === 'ochre' ? 1 : 0;
   // Paint windblown grains into the road itself, including on banked bends.
   frameF.fill(0,236);
   const hasDrifts = loosePlanet(tr);
@@ -859,9 +894,12 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
     // small near things first, then large surfaces, then sky
     p.setPipeline(pMesh); drawMeshes(p, true);
     if (!cam.shotsOnly) {
-      p.setPipeline(pWall); drawPlain(p, gWall);
+      // Photo stone is costly: draw it last, where the ground already hides its buried part
+      const wallsLast = frameF[139] > .5;
+      if (!wallsLast) { p.setPipeline(pWall); drawPlain(p, gWall); }
       p.setPipeline(pRoad); drawPlain(p, gRoad);
       if (gGround || !PANO[PV(sceneTr.planet)]) { gGround ??= groundMesh(sceneTr); p.setPipeline(pGround); drawPlain(p, gGround); }
+      if (wallsLast) { p.setPipeline(pWall); drawPlain(p, gWall); }
       p.setPipeline(pSky); p.draw(3);
       // The road colour underneath includes the actual scatter, tyre marks and shadows.
       if (softDrifts) {

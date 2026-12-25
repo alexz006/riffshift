@@ -18,12 +18,42 @@ const say = (m, to, ms, note = '') => {
   return new Promise((r) => { a.ready.then(() => setTimeout(r)); setTimeout(r, document.hidden ? 0 : 1e3); });
 };
 const fail = (m) => { throw new Error(m, { cause: 1 }); }; // cause: show message as is
-$('w').hidden = !!navigator.gpu || !!navigator.userAgentData;
-if (!navigator.gpu) fail('This game needs WebGPU. Try a current Chrome or Edge, on iPhone and iPad Safari of iOS 26 or newer.');
-const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-if (!adapter) fail('No WebGPU adapter found.');
-const hasTS = adapter.features.has('timestamp-query');
-const device = await adapter.requestDevice({ requiredFeatures: hasTS ? ['timestamp-query'] : [] });
+function gpuUnavailable(message, hint) {
+  clearInterval(loadIv);
+  $('w').textContent = hint;
+  $('w').hidden = $('gpuRetry').hidden = false;
+  $('gpuRetry').onclick = () => location.reload();
+  fail(message);
+}
+async function openGPU() {
+  if (!navigator.gpu) gpuUnavailable('WebGPU is unavailable.', isSecureContext
+    ? 'Use a browser with WebGPU and enable graphics acceleration. Restart the browser and try again.'
+    : 'Open the game over HTTPS or on localhost.');
+  // A restarting browser GPU process can briefly return no adapter. Keep the
+  // fast path, then let the browser choose any available adapter on retry.
+  let timers = true;
+  for (const delay of [0, 350, 1200]) {
+    if (delay) {
+      $('s').textContent = 'Retrying WebGPU…';
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    try {
+      const adapter = delay ? await navigator.gpu.requestAdapter() : await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) continue;
+      const requiredFeatures = timers && adapter.features.has('timestamp-query') ? ['timestamp-query'] : [];
+      const device = await adapter.requestDevice({ label: 'RIFFSHIFT', requiredFeatures });
+      return { adapter, device };
+    } catch (error) {
+      // Reacquire the adapter and omit optional profiling features.
+      timers = false;
+      console.warn('WebGPU initialization failed', error);
+    }
+  }
+  gpuUnavailable('Could not start WebGPU.', 'Enable graphics acceleration in your browser settings, then fully restart the browser. You can also try another browser.');
+}
+const { adapter, device } = await openGPU();
+const hasTS = device.features.has('timestamp-query');
+keep('scrapBoot', 'render');
 // ?debug: show GPU info and first errors on the page
 const DBG = /[?&#]debug/.test(location.href), dbgLog = [];
 const dbg = (m) => {

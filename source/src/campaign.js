@@ -462,9 +462,9 @@ const CREDITS = [
   ['rrr3d', 'Car physics, computer drivers, weapons and track rules, ported from C++', 'https://github.com/q4a/rrr3d'],
 ];
 const trackFields = { len: ['Lap length', 'Shorter', 'Longer'], wid: ['Road width', 'Narrower', 'Wider'] };
-const trackOffsets = {};
+const trackOffsets = {}, TRACK_MENU = { len: TRACK_DEFAULT.len, wid: TRACK_LIMITS.wid[1] };
 for (const k of Object.keys(trackFields))
-  trackOffsets[k] = clamp(+kept('scrapTrack_' + k, TRACK_DEFAULT[k]) | 0, ...TRACK_LIMITS[k]);
+  trackOffsets[k] = clamp(+kept('scrapTrack_' + k, TRACK_MENU[k]) | 0, ...TRACK_LIMITS[k]);
 function trackLengthLabel(slot) {
   const percent = (slot - TRACK_DEFAULT.len) * 10;
   return (percent > 0 ? '+' : '') + percent + '%';
@@ -491,7 +491,7 @@ function compareTracks() {
   previewTimer = setTimeout(() => {
     if (!box.isConnected) return;
     const seed = track.seed, division = campOn ? camp.ps[camp.planet] : 1;
-    const laps = [trackOf(seed, division, TRACK_DEFAULT), trackOf(seed, division)];
+    const laps = [trackOf(seed, division, TRACK_MENU), trackOf(seed, division)];
     const fits = laps.map(t => mapFit(t, 260)), scale = min(fits[0].k, fits[1].k);
     box.innerHTML = '<div class="d" style="margin-bottom:8px">' + PLANETS[optPlanet].name + ' · Same scale</div><div style="display:flex;gap:12px">' +
       laps.map((t, i) => {
@@ -592,13 +592,16 @@ function minimapPreview(cv) {
   c.resetTransform();
   mapPlayer(c,px,px/cv.clientWidth,pos.x,pos.y,angle-heading,1);
 }
+function soundPanel() {
+  const V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
+  return '<div class="p col" style="gap:16px">' +
+     `<div class=k>Sound</div><div class=r style="gap:6px">${cBtn('snd:1', 'On', optSound ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')}${cBtn('snd:0', 'Off', optSound ? '' : 'on', false, 'flex:1;font-size:22px;min-height:42px')}</div>` +
+     V.map((q) => `<label class=r style="align-items:center"><span style="width:80px">${q[1]}</span><input type=range min=0 max=100 value="${round(optVol[q[0]] * 100)}" data-v="${q[0]}" style="flex:1;accent-color:#ffd23f"></label>`).join('') +
+     '</div>';
+}
 function optBody() {
   if (optTab === 'minimap') return minimapPanel();
-  const V = [['all', 'Master'], ['music', 'Music'], ['voice', 'Voices'], ['engine', 'Engine'], ['fx', 'Effects']];
-  const box = (inner) => '<div class="p col" style="width:520px;gap:12px">' + inner + '</div>';
-  return optTab === 'game' ? gamePanel() : optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? box(
-     `<div class=k>Sound</div><div class=r style="gap:6px">${cBtn('snd:1', 'On', optSound ? 'on' : '', false, 'flex:1;font-size:22px;min-height:42px')}${cBtn('snd:0', 'Off', optSound ? '' : 'on', false, 'flex:1;font-size:22px;min-height:42px')}</div>` +
-     V.map((q) => `<label class=r style="align-items:center"><span style="width:80px">${q[1]}</span><input type=range min=0 max=100 value="${round(optVol[q[0]] * 100)}" data-v="${q[0]}" style="flex:1;accent-color:#ffd23f"></label>`).join('')) : gfxPanel();
+  return optTab === 'game' ? gamePanel() : optTab === 'tracks' ? trackSliders() : optTab === 'keys' ? keysDraw() : optTab === 'bots' ? botSliders() : optTab === 'sound' ? soundPanel() : gfxPanel();
 }
 const creditsPanel = () => '<div class="p col cred"><div class=k>Credits</div>' + CREDITS.map(([name, what, url]) => {
   const text = `<div class=h>${name}</div><div class=d>${what}</div>`;
@@ -744,7 +747,7 @@ async function campAct(a) {
   if (k === 'optback') { const single = campScr !== 'mpopt' && optFrom === 'single' && track !== tracks.get(tkey(raceSeed)); if (single) await raceNew(raceSeed, true); campShow(campScr !== 'mpopt' ? optFrom : mpBack === 'mproom' && !mpRoom ? 'mp' : mpBack); if (campScr === 'single') setShow(); return; }
   if (k === 'resetTracks') {
     for (const key of Object.keys(trackFields)) {
-      trackOffsets[key] = TRACK_DEFAULT[key];
+      trackOffsets[key] = TRACK_MENU[key];
       try { localStorage.removeItem('scrapTrack_' + key); } catch {}
     }
     campDraw(); return;
@@ -787,7 +790,7 @@ async function campAct(a) {
   }
   if (k === 'keys') { keysAct(v, w, ...a.split(':').slice(3)); return; }
   if (k === 'otab') { optTab = v; keyWait = null; keyNote = ''; campDim(); campDraw(); return; }
-  if (k === 'snd') { if (optSound !== (v === '1')) $('os').onclick(); campDraw(); return; }
+  if (k === 'snd') { if (optSound !== (v === '1')) $('os').onclick(); return; }
   if (k === 'sd') { $(+v < 0 ? 'd0' : 'd1').onclick(); campDraw(); return; }
   if (k === 'sc') { const L = raceCars(optPlanet); carFrom = (singleFrom(L) + +v + L.length) % L.length; campDraw(); return; }
   if (k === 'splp') { if (+v === optPlanet) return; optPlanet = +v; carFrom = -1; keep('scrapPlanet', optPlanet); carFit(); await raceNew(raceSeed, true); campThumbs(); campDraw(); setShow(); return; }
@@ -873,4 +876,7 @@ $('cg').addEventListener('input', (e) => {
   e.target.closest('label').querySelector('output').value = botPercent(botOffsets[k]);
   keep('scrapBotOffsets', JSON.stringify(botOffsets));
 });
-$('cg').addEventListener('input', (e) => { const k = e.target.dataset.v; if (!k) return; optVol[k] = e.target.value / 100; keep('scrapVol', JSON.stringify(optVol)); audioStart(); volSet(); });
+$('cg').addEventListener('input', (e) => {
+  const k = e.target.dataset.v; if (!k) return;
+  optVol[k] = e.target.value / 100; keep('scrapVol', JSON.stringify(optVol)); audioStart(); volSet();
+});

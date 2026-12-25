@@ -4,3 +4,10 @@ fitMenu(); addEventListener('resize', fitMenu);
 // the browser's offer to install comes early: keep it for the Install button
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); self.installAsk = e; self.onInstallAsk?.(); });
 addEventListener('appinstalled', () => { self.installAsk = null; self.onInstallAsk?.(true); });
+// Opening the standalone HTML from disk has no web origin for an app manifest.
+if (location.protocol !== 'file:') {
+  const link = document.createElement('link');
+  link.rel = 'manifest';
+  link.href = 'manifest.json';
+  document.head.appendChild(link);
+}

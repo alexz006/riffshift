@@ -1,0 +1,33 @@
+{
+  "level": 0.09799593658073895,
+  "sends": {
+    "mauler": 0.190863,
+    "dust-demon": 0.200952,
+    "aeroblade": 0.196855,
+    "battle-tread": 0.238817,
+    "havex": 0.262349,
+    "mantix": 0.206865,
+    "monster-x": 0.148541,
+    "doom-driver": 0.31919,
+    "zcar": 0.235772,
+    "pulser": 0.193686,
+    "rocket": 0.189338,
+    "flamer": 0.157928,
+    "torpedo": 0.255741,
+    "turret": 0.181026,
+    "crusher": 0.11569,
+    "mortar": 0.249646,
+    "phase-lance": 0.206703,
+    "hyper-blaster": 0.173264,
+    "resonator": 0.198349,
+    "hit": 0.223378,
+    "mine": 0.25573,
+    "wreck": 0.246935,
+    "wall": 0.189694,
+    "crash": 0.195695,
+    "dirt": 0.084536,
+    "snow": 0.094996,
+    "nitro": 0,
+    "pad": 0
+  }
+}

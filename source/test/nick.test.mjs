@@ -72,6 +72,7 @@ try {
   const view = { ...S, demo: true, optDriver: 0, optLevel: 0, optCar: 4, optPaint: 3, skyRound: 1, track: null, net: {}, mpRoom: one.a.room(),
     mpMine: () => view.mpRoom.seats[0], trackOffsets: { len: 2, wid: -1 }, builds: 0, sceneTrack: () => view.builds++,
     netBackdrop: { planet: 0, seed: 977 }, netLoads: 0, ld: {}, $: () => view.ld, requestAnimationFrame: cb => view.frame = cb, setTimeout,
+    audioStops: 0, stopCombatTails() { view.audioStops++; },
     heldMark() {}, voiceNew() {}, menuShow() {}, campShow() {} };
   view.mpRoom = { ...view.mpRoom, seats: [{ car: 2, paint: 1 }] };
   const preview = runInNewContext(main.slice(main.indexOf('const tracks ='), main.indexOf('// swap a car')) +
@@ -79,12 +80,13 @@ try {
     main.slice(main.indexOf('async function netMenu('), main.indexOf('// ui: err')) + '\n;({netWait,netMenu,netPreview})', view);
   preview.netWait(view.mpRoom, view.mpMine());
   const first = view.race;
-  check(first.track.hash === S.trackMake(977, 0, 1, S.TRACK_DEFAULT).hash, 'local sliders do not affect the lobby track');
+  check(first.track.hash === S.trackMake(977, 0, 1, view.mpRoom.set).hash, 'local sliders do not affect the lobby track');
   check(first.n === 1 && first.track.seed === 977 && first.track.planet === 0 && first.desc[0].type === 2 && first.paint[0] === 1 && view.optCar === 4, 'Quick Race shows the assigned car and circuit without losing the preference');
   preview.netWait(view.mpRoom, { car: 2, paint: 5 });
   check(view.builds === 1 && view.race === first && first.paint[0] === 5, 'colour and repeated room updates reuse the circuit');
   view.demo = false; view.race = { names: ['Bob'] }; view.mpRoom = { quick: true, planet: 4, seed: 735398854, seats: [{ car: 4, paint: 3 }] };
   const back = preview.netMenu('mproom');
+  check(view.audioStops === 1, 'the lobby stops race effects');
   check(view.ld.className === 'on' && view.builds === 1, 'return from finish waits for a loader frame');
   view.frame(); await back;
   check(view.demo && view.builds === 2 && view.track.planet === 4 && view.track.seed === 735398854 && view.race.desc[0].type === 4, 'returning from the finish shows the next Quick Race');

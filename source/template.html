@@ -16,10 +16,9 @@
 <meta name=twitter:card content=summary_large_image>
 <meta name=build content=/*BUILD*/>
 <meta name=apple-mobile-web-app-title content=RIFFSHIFT>
-<link rel=manifest href=manifest.json>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel=icon href=/icon-192.png type=image/png sizes=192x192>
-<link rel=apple-touch-icon href=/icon-180.png>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel=icon href=icon-192.png type=image/png sizes=192x192>
+<link rel=apple-touch-icon href=icon-180.png>
 <style>
 /* body class: l loading, m menu, g race, g f finished, l e failed */
 html { background: #1a0f0c; }
@@ -447,7 +446,8 @@ body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw)
 .l #sd { color:#bfc8f5; opacity:1; font-size:.9em }
 .l #l:has(#q:not([hidden])) :is(#bw,#sd) { display:none }
 .l #q { margin-top:1.3vh; flex-wrap:wrap; gap:1.2vh min(1.5vw,1.5vh) }
-.l #q button { font-size:clamp(18px,3vh,32px); padding:.3em .5em; width:30% }
+.l #q button, .l #gpuRetry { font-size:clamp(18px,3vh,32px); padding:.3em .5em; width:30% }
+.l #gpuRetry { margin-top:1.3vh; min-width:6em }
 .l #q small { width:100%; color:#c6cce3; font:500 clamp(11px,1.6vh,18px)/1.35 system-ui,sans-serif }
 .l #s { letter-spacing:.08em; text-transform:uppercase }
 .l.e #l { padding-bottom:2em }
@@ -470,7 +470,7 @@ body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw)
   @keyframes chromePass { 0%,12% {transform:translateX(-140px)} 48%,100% {transform:translateX(580px)} }
   @keyframes ignite { from {transform:scale(1.09);filter:brightness(1.8)} }
 }
-#v h2, #v button, #q button { font:700 26px/1 Teko,sans-serif; text-transform:uppercase }
+#v h2, #v button, #q button, #gpuRetry { font:700 26px/1 Teko,sans-serif; text-transform:uppercase }
 @media (prefers-reduced-motion:reduce) {
   :is(#cg,#f,#v,#q) :is(button,.act,canvas) { transition:none!important; translate:none!important }
 }
@@ -526,7 +526,8 @@ body { --map-width: min(calc(13rem * var(--map-scale,1)), 100vh - 13.5rem, 42vw)
     <div id=s>Loading</div>
     <div id=bw><div id=b></div></div>
     <div id=sd></div>
-    <div id=w hidden>WebGPU is needed: a current Chrome or Edge has it.</div>
+    <div id=w hidden></div>
+    <button id=gpuRetry hidden>Try again</button>
     <div id=q hidden><button data-lv=2>Low</button><button data-lv=1>Medium</button><button data-lv=0>High</button>
       <small>You can change graphics quality anytime in Options.</small>
     </div>

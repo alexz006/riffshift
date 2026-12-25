@@ -29,21 +29,92 @@ function replayMoment(rec, kind, rival = -1, points = REPLAY_POINTS[kind], tick 
   const last = rec.race.cars[C_LAPS] >= rec.race.laps;
   rec.moments.push({ kind, rival, tick, points: points > 0 && last ? points * REPLAY_LAST : points });
 }
-// Use the same weapon priority as shotFire. Old recordings have 0 (main gun).
+// Single mounts keep their numeric value in old clips. A volley carries every
+// mount that spent a charge, once per gun even when it fires two projectiles.
 function shotMount(r,prev,i){
   const o=i*CAR_N;
-  if(r.cars[o+C_GUN]<prev[o+C_GUN])return 0;
+  if(!r.desc[i].extras?.length)return 0;
+  const fired=[];
+  if(r.cars[o+C_GUN]<prev[o+C_GUN])fired.push(0);
   for(let j=0;j<(r.desc[i].extras?.length||0);j++){
     const a=o+C_EXTRA+2*j;
-    if(r.cars[a]<prev[a])return j+1;
+    if(r.cars[a]<prev[a])fired.push(j+1);
   }
-  return 0;
+  return fired.length>1 ? fired : fired[0]??0;
+}
+// Local cues only. Keep the simulation and its wire events unchanged.
+const EV_HEAP = -1, EV_CRASH = -2, EV_PAD = -3, heapAudio = new WeakMap();
+// The simulation reports a pad on every tick of contact, even during nitro.
+// Collect all drivers before the commentator filters its own announcements.
+function watchPads(r) {
+  const cue = r.onCue, pads = r.padAudio = { touching: 0, last: 0 };
+  r.onCue = (kind, i) => {
+    if (kind === 'pad') pads.touching |= 1 << i;
+    cue?.(kind, i);
+  };
+}
+// Append height to local recordings. Older events with just x and y still play.
+function soundPosition(r,e,i){
+  const p=boomAt(r,e,i);
+  if(p.length)p.push(e===EV_SHOT_BOOM ? r.shots[i*SHOT_N+S_X+2] :
+    e===EV_MINE_BOOM ? r.mines[i*MINE_N+M_X+2] : r.cars[i*CAR_N+C_PZ]);
+  return p;
+}
+function soundEvents(r, prev, emit, player = 0, step = r.tick) {
+  const C = r.cars;
+  raceEvents(r, prev, -1, (e, i, v) => {
+    if (e === EV_SHOT) v = shotMount(r, prev, i);
+    if (e === EV_KNOCK && v >= 1.5) {
+      // carsHit writes the same normal speed to both participants.
+      const a = i * CAR_N;
+      for (let j = 0; j < r.n; j++) {
+        const b = j * CAR_N;
+        if (j === i || C[b + C_HIT] !== v || Math.hypot(C[a]-C[b], C[a+1]-C[b+1]) > 7) continue;
+        // Report the pair once, with the local driver's slot if involved.
+        if (j > i) emit(EV_CRASH, j === player ? j : i, v);
+        return;
+      }
+    }
+    emit(e, i, v);
+  });
+  const pads = r.padAudio;
+  if (pads) {
+    // Recording and live sound share a step. Online, a correction can repeat
+    // a simulation tick, so the client supplies its input sequence instead.
+    if (pads.step !== step) {
+      pads.step = step;
+      pads.entered = pads.touching & ~pads.last;
+      pads.last = pads.touching;
+      pads.touching = 0;
+    }
+    if (pads.entered) for (let i = 0; i < r.n; i++)
+      if (pads.entered & (1 << i)) emit(EV_PAD, i, 0);
+  }
+  if (!r.heapContacts) return;
+  // The recorder and live audio can read the same tick, in either order.
+  let state = heapAudio.get(r);
+  if (!state) {
+    const heaps = [];
+    for (let k = 0; k < r.items.length; k++)
+      if (r.track.items[k * ITEM_N] === IT_SLOW) heaps.push({k, wear:r.items[k]});
+    heapAudio.set(r, state = {heaps, hits:[]});
+  }
+  if (state.tick !== r.tick) {
+    state.tick = r.tick;
+    state.hits.length = 0;
+    for (const heap of state.heaps) {
+      const wear = r.items[heap.k];
+      if (wear > heap.wear) state.hits.push([heap.k, wear - heap.wear]);
+      heap.wear = wear;
+    }
+  }
+  for (const [k, damage] of state.hits) emit(EV_HEAP, k, damage);
 }
 // One step of the race, called before the game reads its events.
 function replayTick(prev) {
   const rec = replayRec, r = rec.race, C = r.cars; if (r.tick < RACE_COUNT) return;
   const fin = C[C_FIN] >= 0 && prev[C_FIN] < 0, over = C[C_FIN] >= 0 && !fin;
-  raceEvents(r, prev, -1, (e, i, v) => rec.events.push([r.tick, e, i, e===EV_SHOT ? shotMount(r,prev,i) : v, ...boomAt(r, e, i)]));
+  soundEvents(r, prev, (e, i, v) => rec.events.push([r.tick, e, i, v, ...soundPosition(r, e, i)]));
   const old = r.tick - REPLAY_SPAN - REPLAY_TAIL - REPLAY_EVERY;
   while (rec.events.length && rec.events[0][0] < old) rec.events.shift();
   while (rec.moments.length && rec.moments[0].tick < old) rec.moments.shift();
@@ -360,8 +431,9 @@ function replayPlayer(clip, directed = false) {
   }
   function sound() {
     for (; event < clip.events.length && clip.events[event][0] <= at; event++) {
-      const [, e, i, v, x, y] = clip.events[event];
-      if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], x, y);
+      const [, e, i, v, x, y, z] = clip.events[event];
+      if (e === EV_HEAP || e === EV_CRASH) combatContact(race,e,i,v);
+      else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], x, y, z);
       else if (i === 0 && e === EV_SHOT) combatShot(race.desc[i],v);
       else if (i === 0 && e === EV_KNOCK) audioKnock(v); else if (i === 0) raceCue(e); else farCue(race, e, i, v);
     }
@@ -380,7 +452,9 @@ function replayPlayer(clip, directed = false) {
       const seconds = abs(at - clip.fin) / SIM_HZ;
       const ramp = clamp((seconds - .18) / .55, 0, 1);
       const step = dt * (.48 + .52 * ramp * ramp * (3 - 2 * ramp));
-      at = min(at + step * SIM_HZ, limit); simTime += step; seek(); blend(dt); look(dt); snap = false; combatEar(eye); sceneDraw(eye, race, C, 0, simTime); if (!quiet) sound();
+      at = min(at + step * SIM_HZ, limit); simTime += step; seek(); blend(dt); look(dt); snap = false;
+      if (!quiet) combatEar(eye, race);
+      sceneDraw(eye, race, C, 0, simTime); if (!quiet) sound();
       return at < limit;
     },
   };
@@ -410,8 +484,8 @@ function replayShow(clips, who) {
         } catch (e) { console.warn('Replay not shown', e); return false; }
       },
       start() { on = !!play; },
-      frame(dt) { if (on && !(on = play.frame(dt))) audioCarStop(); return on; },
-      stop() { id++; on = false; play = null; audioCarStop(); },
+      frame(dt) { if (on && !(on = play.frame(dt))) { audioCarStop(); stopCombatTails(); } return on; },
+      stop() { id++; on = false; play = null; audioCarStop(); stopCombatTails(); },
       now: () => play,
     },
   };
@@ -421,7 +495,7 @@ let endingOn = false;
 async function endingRun(coming) {
   if (endingOn) return;
   endingOn = true;
-  audioStart(); audioCarStop(); voiceNew(null); musicPlay(() => endingOn);
+  audioStart(); audioCarStop(); stopCombatTails(); voiceNew(null); musicPlay(() => endingOn);
   const stage = $('cg'), sky = skyRound; let show = null;
   campScr = stage.dataset.screen = 'ending'; body.className = 'k'; stage.innerHTML = ''; $('cb').style.opacity = 1;
   try { show = await coming; $('cb').style.opacity = 0; await endingShow(stage, show); } catch (e) { console.warn('Finale stopped', e); } finally {

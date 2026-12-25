@@ -275,24 +275,45 @@ function cueBuffer(channels){
   channels.forEach((data,i)=>buffer.copyToChannel(data,i));
   return buffer;
 }
-function playCue(buffer,level,x,y){
-  const out=earOut(x,y);
-  if(!out)return;
+function playCue(buffer,level,x,y,rate=1,send=0,z,motion){
   const src=AC.createBufferSource(), gain=AC.createGain();
+  const sound={src,gain,level,x,y,z,motion};
   src.buffer=buffer;
-  gain.gain.value=level*out[1];
-  src.connect(gain).connect(out[0]);
-  src.start();
+  src.loop=!!motion?.loop;
+  src.playbackRate.value=rate;
+  if(x===undefined){
+    gain.gain.value=level;
+    src.connect(gain).connect(combatBus);
+  }else{
+    sound.pan=AC.createStereoPanner();
+    sound.filter=AC.createBiquadFilter();
+    sound.filter.type='lowpass';
+    sound.filter.Q.value=-3;
+    if(motion)gain.gain.value=0;
+    else positionCue(sound,true);
+    src.connect(sound.filter).connect(gain).connect(sound.pan).connect(combatBus);
+  }
+  if(send){
+    combatRoom??=makeCombatRoom(combatBank.room);
+    sendToRoom(gain,combatRoom,send*(x===undefined?1:.78));
+  }
+  combatTails.add(sound);
+  src.onended=()=>combatTails.delete(sound);
+  src.start(AC.currentTime,motion?.offset??0);
+  return sound;
 }
-function audioKnock(v,x,y) {
+function audioKnock(v,x,y,crash=false,z) {
   const far=x===undefined?0:1;
   if (!AC || !optSound || v < 1.5 || AC.currentTime < knockUntil[far]) return;
   // One contact may report a knock on several consecutive simulation steps.
   knockUntil[far]=AC.currentTime+.075;
-  playCue(knockBuffer ??= cueBuffer(wallSound(44100)), .19*clamp(v/22,.08,1),x,y);
+  const scale=clamp(v/22,.08,1);
+  const cue=combatBank?.[crash?'crash':'wall'];
+  if(cue)playCue(cue.buffer,cue.level*scale,x,y,1,cue.send,z);
+  else playCue(knockBuffer ??= cueBuffer(wallSound(44100)), .19*scale,x,y,1,0,z);
 }
-function audioMine(x,y){
-  if(AC && optSound) playCue(mineBuffer ??= cueBuffer([mineCue(44100)]), .78,x,y);
+function audioMine(x,y,z){
+  if(AC && optSound) playCue(mineBuffer ??= cueBuffer([mineCue(44100)]), .78,x,y,1,0,z);
 }
 // blast: falling thump and noise burst
 function audioBoom(lv) {

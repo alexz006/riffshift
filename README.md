@@ -16,7 +16,7 @@ The game has these functions:
 - Phones and tablets: touch controls.
 - Gamepad: you can change the function of each button in Options.
 
-The code makes the tracks, the cars, the effects and the engine sounds. Only the landscapes, the portraits, the loading screen, the voices, the music and the fonts are files.
+The code makes the tracks, the cars, the visual effects and the engine sounds. The game loads the landscapes, portraits, loading screen, voices, combat sounds, music and fonts from files.
 
 ## Screenshots
 
@@ -46,13 +46,14 @@ These are the sizes of the files after the build.
 
 | Part | Files | Size |
 | --- | --- | --- |
-| The game: `index.html` | 1 | 0.56 MB (0.22 MB with gzip) |
+| The game: `index.html` | 1 | 0.76 MB (0.30 MB with gzip) |
 | Voices: `voice.js` | 1 | 1.2 MB |
+| Sound effects: `sfx/standard.js` | 1 | 0.56 MB |
 | `smaa.js`, `upscale.js`, `sw.js`, `manifest.json` | 4 | 0.03 MB |
 | Images, fonts and icons | 10 | 0.9 MB |
-| Scenery: `sky/` | 53 | 43.8 MB |
+| Scenery: `sky/` | 56 | 48.4 MB |
 | `lines/` and `names/` | 43 | 0.9 MB |
-| All | 112 | 47.4 MB |
+| All | 116 | 52.7 MB |
 
 The browser gets the scenery of one planet when a race on that planet starts. Thus a player does not download all of `sky/` at the start.
 
@@ -88,7 +89,7 @@ The site must use HTTPS.
    faces.webp  loading.webp  og.webp
    rubik.woff2  teko.woff2
    favicon.svg  icon-180.png  icon-192.png  icon-512.png  icon-mask-512.png
-   sky/  lines/  names/
+   sky/  lines/  names/  sfx/standard.js
    mp3/            (if you added music)
    ```
 

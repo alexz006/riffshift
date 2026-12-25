@@ -46,6 +46,7 @@ function trailerRace(p) {
 // Generate compact footage in memory. Never touch the campaign recorder or save.
 async function trailerFilm(reel) {
   const {r,prev,step,desc}=trailerRace(reel.planet);
+  watchPads(r);
   const end=RACE_COUNT+Math.ceil((reel.shots.at(-1)[1]+3)*SIM_HZ);
   // Keep the exact impact tick for fast projectiles in close-up.
   const closeUp=new Uint8Array(end);
@@ -65,7 +66,7 @@ async function trailerFilm(reel) {
   for(let i=0;i<count;i++){
     while(r.tick<ticks[i]){
       step();
-      raceEvents(r,prev,-1,(e,slot,value)=>events.push([r.tick,e,slot,value,...boomAt(r,e,slot)]));
+      soundEvents(r,prev,(e,slot,value)=>events.push([r.tick,e,slot,value,...soundPosition(r,e,slot)]));
     }
     for(let j=0,to=i*width;j<r.n;j++) to=replayPack(REPLAY_CAR,r.cars,j*CAR_N,cars,to);
     items.set(r.items,i*r.items.length);
@@ -177,7 +178,7 @@ async function trailerOpen(){
     if(!active)return;
     active=running=false; trailerFrame=null; controls.abort();
     building?.return(); motion?.cancel();
-    musicStop(); audioCarStop(); skyRound=sky; sceneTrack(track); camSnap=true;
+    musicStop(); audioCarStop(); stopCombatTails(); skyRound=sky; sceneTrack(track); camSnap=true;
     campShow('main');
   }
   const titlePose=u=>'skewX(-11deg) scale('+(.96+.09*u+.23*(1-min(1,u*7))**3)+')';
@@ -194,14 +195,14 @@ async function trailerOpen(){
     back.style.pointerEvents=time<reveal?'auto':'none';
     if(time>=60){ close();return; }
     if(time>=56){
-      if(last){ audioCarStop(); last=null; }
+      if(last){ audioCarStop(); stopCombatTails(); last=null; }
       slate('RIFFSHIFT','INTERPLANETARY COMBAT RACING',(time-56)/4);
       return;
     }
     const index=TRAILER_REELS.findLastIndex(r=>r.start<=time);
     const {shots,start,title:text}=TRAILER_REELS[index], film=films[index], r=film.race;
     if(index!==reel){
-      reel=index; last=null; event=0; audioCarStop();
+      reel=index; last=null; event=0; audioCarStop(); stopCombatTails();
       if(index){
         // Paint the card before any mesh work. Keep its zoom on the compositor.
         const duration=shots[0][0]-start;
@@ -237,13 +238,14 @@ async function trailerOpen(){
     const eye=trailerCamera(r,slot,view,(time-begin)/(until-begin),dt,cut,camera,projectile);
     last=shot;
     simTime+=dt*rate;
-    combatEar(eye);
+    combatEar(eye,r,slot);
     sceneDraw(eye,r,r.cars,tick<RACE_COUNT?floor(tick*6/RACE_COUNT):tick<RACE_COUNT+60?6:0,simTime);
     const events=film.clip.events;
     while(event<events.length && events[event][0]<=tick){
-      const [when,e,i,v,x,y]=events[event++];
+      const [when,e,i,v,x,y,z]=events[event++];
       if(when<tick-max(2,dt*rate*SIM_HZ))continue;
-      if(EV_BOOMS[e])combatPlay(EV_BOOMS[e],x,y);
+      if(e===EV_HEAP || e===EV_CRASH)combatContact(r,e,i,v,slot);
+      else if(EV_BOOMS[e])combatPlay(EV_BOOMS[e],x,y,z);
       else if(i===slot && e===EV_SHOT)combatShot(r.desc[i],v);
       else if(i===slot && e===EV_KNOCK)audioKnock(v);
       else if(i===slot||e===EV_GO||e===EV_COUNT)raceCue(e);

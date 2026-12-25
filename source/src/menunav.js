@@ -75,5 +75,5 @@ for (const n of ['mousemove', 'pointerdown']) addEventListener(n, (e) => { if (n
 // Own sound for a car choice, bought car sound after payment.
 for (const id of ['cg', 'f']) $(id).addEventListener('click', (e) => {
   const b = e.target.closest('button, [data-a], #tp canvas'); if (!b || b.disabled || b.dataset.a === '') return;
-  const k = (b.dataset.a || '').split(':')[0]; if (k !== 'buy') uiSound(['scar', 'mpcar'].includes(k) ? 'car' : 'selected');
+  const k = (b.dataset.a || '').split(':')[0]; if (k !== 'buy' && k !== 'listen') uiSound(['scar', 'mpcar'].includes(k) ? 'car' : 'selected');
 });

@@ -6,7 +6,7 @@ Put ideas and questions in Discussions. Put bugs in Issues. Before a large chang
 
 - Put one change in each pull request.
 - Change the files in `source/src` and `server`.
-- Do not commit `index.html`, `voice.js`, `sky/` and `server/sim.mjs`. The build makes these files.
+- The build generates `index.html`, `voice.js`, `sky/`, `sfx/` and `server/sim.mjs`. Keep them out of commits.
 - Do the tests for the part that you changed. For example, do `node test/sim.test.mjs` in `source`.
 - Before the server tests, do `npm install` in `server`.
 - The project accepts code with the GPL-3.0-or-later license.

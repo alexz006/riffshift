@@ -6,7 +6,7 @@ import { createServerMatch, DRIVER_BYTES } from './match.mjs';
 import { pointsOf } from './score.mjs';
 import { keyOf } from './me.mjs';
 import { circuitCache } from './circuits.mjs';
-import { TRACK_DEFAULT, TRACK_LIMITS, trackMake, inputUnpack, deltaPack, fitPlanetCar as carFit, SIM_HASH, SIM_HZ, PLANETS, CAR_TYPES, rivalCars, DIFFICULTY, INPUT_MAX, MUSTANG_POINTS, netDesc } from './sim.mjs';
+import { TRACK_LIMITS, trackMake, inputUnpack, deltaPack, fitPlanetCar as carFit, SIM_HASH, SIM_HZ, PLANETS, CAR_TYPES, rivalCars, DIFFICULTY, INPUT_MAX, MUSTANG_POINTS, netDesc } from './sim.mjs';
 
 export const NET_V = 7, MSG_SNAP = 1, MSG_EVENTS = 2;
 // bytes, messages a second, cars, ms to get ready, to load and to sit idle, starts missed in a row, steps of catch-up, ticks per snapshot, rooms in a list, races at once
@@ -14,7 +14,7 @@ export const LIMITS = { json: 4096, input: 64, rate: 80, cars: 8, ready: 60000, 
   // ms a lost racer keeps the car, total connections and rooms, per minute from one address: connections, rooms, wrong codes; unsent bytes that skip snapshots, ms of that before the close
   reserve: 30000, conns: 400, rooms: 200, perMin: [8, 3, 5], slow: 65536, slowFor: 5000 };
 // Quick Race and the defaults of a new room, planet -1: the server draws one
-export const STANDARD = { ...TRACK_DEFAULT, open: false, planet: -1, laps: 3, players: 8, level: 1, bots: -1 };
+export const STANDARD = { len: TRACK_LIMITS.len[0], wid: TRACK_LIMITS.wid[1], open: false, planet: -1, laps: 3, players: 8, level: 1, bots: -1 };
 const RING = 16, NICK = /^[A-Za-z0-9 _-]{3,16}$/, CODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', STEP = 1000 / SIM_HZ, PAINTS = 8, MUSTANG = CAR_TYPES.findIndex((c) => c.id === 'mustang');
 // One seed per layout, in form order. All twelve fit every room size on each planet.
 const CIRCUIT_SEEDS = [5862, 22471, 14655, 146488950, 4885, 3908, 31337, 112929568, 18563, 20261207, 8793, 454781130];

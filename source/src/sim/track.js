@@ -691,7 +691,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
       return true;
     };
     for (let q = 0; q < P.bonus; q++) for (let e = 0; e < 40; e++) { const i = md(round((q + 0.5 + (R2() - 0.5) * 0.6) / P.bonus * n) + e * 3); if (supplyAt(i)) { put(IT_FIX + q % 3, i, across(i)); break; } }
-    for (let q = 0; q < P.oil + P.mines; q++) for (let e = 0; e < 30; e++) { const i = floor(R2() * n); if (okAt(i)) { put(q < P.oil ? IT_OIL : IT_MINE, i, across(i)); break; } }
+    for (let q = 0; q < P.oil + P.mines; q++) for (let e = 0; e < 30; e++) { const i = floor(R2() * n); if (okAt(i)) { if (!(P.ice && q < P.oil && q & 1)) put(q < P.oil ? IT_OIL : IT_MINE, i, across(i)); break; } }
     // slowing heaps
     for (let q = 0; q < (P.slow || 0); q++) for (let e = 0; e < 30; e++) { const i = floor(R2() * n); if (okAt(i)) { put(IT_SLOW, i, across(i)); break; } }
     // reversed pads, on straights

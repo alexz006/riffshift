@@ -35,6 +35,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyC' && (e.ctrlKey || e.me
 let raceBusy = 0;
 async function raceNew(seed, isDemo) { raceBusy++; try { return await raceBuild(seed, isDemo); } finally { raceBusy--; } }
 async function raceBuild(seed, isDemo) {
+  stopCombatTails();
   me = 0; $('fa').textContent = 'Race again';
   // show a "building" window before making a new planet or circuit
   const sr = campOn ? camp.ps[camp.planet] : -1, make = !track || skyRound !== -1 || track !== tracks.get(tkey(seed, sr < 0 ? 1 : sr)), ld = $('ld'), shown = make && !body.classList.contains('l');
@@ -48,7 +49,9 @@ async function raceBuild(seed, isDemo) {
   race = cr ? raceMake({ track, cars: cr.desc.length, laps: CAMP_LAPS, seed, desc: cr.desc, bots: cr.bots, grid: cr.grid, level: cr.level, money: true }) : raceMake({ track, cars: nb + 1, laps: isDemo ? 99 : optLaps, seed, desc, bots, grid, level: optLevel, money: false }); race.brakes = new Float32Array(race.n); race.paint = new Uint8Array(cr ? cr.paint : paint);
   if (!isDemo) applyLocalBotTuning(race, cr ? camp.planet : -1);
   prevCars = race.cars.slice(); drawCars = race.cars.slice(); demo = isDemo; raceSeed = seed; camSnap = true; simAcc = 0; lastLamp = -1; held = false; heldMark();
-  voiceNew(isDemo ? null : race); replayStart(race, cr);
+  voiceNew(isDemo ? null : race);
+  if (!isDemo) watchPads(race);
+  replayStart(race, cr);
   body.classList.remove('f');
 }
 
@@ -133,20 +136,26 @@ function camFrame(dt, cars, me) {
 }
 
 // step events of the player's car: sound and the finish
-const EV_TONES = { [EV_NITRO]: [95, 0.5], [EV_BONUS]: [1320, 0.1], [EV_COUNT]: [440, 0.18], [EV_GO]: [880, 0.6], [EV_LAP]: [660, 0.12], [EV_FINISH]: [990, 0.9] };
+const EV_TONES = { [EV_BONUS]: [1320, 0.1], [EV_COUNT]: [440, 0.18], [EV_GO]: [880, 0.6], [EV_LAP]: [660, 0.12], [EV_FINISH]: [990, 0.9] };
 const EV_BOOMS = { [EV_SHOT_BOOM]: 3, [EV_MINE_BOOM]: 4, [EV_WRECK]: 5 };
 function raceCue(e) {
   if (e === EV_MINE) audioMine();
+  else if (e === EV_NITRO || e === EV_PAD) combatBoost(e);
   else if (EV_TONES[e]) audioTone(...EV_TONES[e]);
 }
 function farCue(R, e, i, v) {
-  const q = i * CAR_N, x = R.cars[q], y = R.cars[q + 1];
-  if (e === EV_KNOCK) audioKnock(v, x, y); else if (e === EV_SHOT) combatShot(R.desc[i], v, x, y); else if (e === EV_MINE) audioMine(x, y); else if (e === EV_WRECK && R === race) combatPlay(5, x, y);
+  const q = i * CAR_N, x = R.cars[q], y = R.cars[q + 1], z = R.cars[q + 2];
+  if (e === EV_KNOCK) audioKnock(v, x, y, false, z);
+  else if (e === EV_SHOT) combatShot(R.desc[i], v, x, y, z);
+  else if (e === EV_MINE) audioMine(x, y, z);
+  else if (e === EV_NITRO || e === EV_PAD) combatBoost(e, x, y, z, i);
+  else if (e === EV_WRECK) combatPlay(5, x, y, z);
 }
 function stepEvent(e, i, v) {
-  if (i !== me && e !== EV_SHOT_BOOM && e !== EV_MINE_BOOM && e !== EV_COUNT && e !== EV_GO) return farCue(race, e, i, e === EV_SHOT ? shotMount(race, netOn() ? netSeen : prevCars, i) : v);
-  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], ...boomAt(race, e, i));
-  else if (e === EV_SHOT) combatShot(race.desc[i], shotMount(race, netOn() ? netSeen : prevCars, i));
+  if (e === EV_HEAP || e === EV_CRASH) return combatContact(race,e,i,v,me);
+  if (i !== me && e !== EV_SHOT_BOOM && e !== EV_MINE_BOOM && e !== EV_COUNT && e !== EV_GO) return farCue(race, e, i, v);
+  if (e === EV_KNOCK) audioKnock(v); else if (EV_BOOMS[e]) combatPlay(EV_BOOMS[e], ...soundPosition(race, e, i));
+  else if (e === EV_SHOT) combatShot(race.desc[i], v);
   if (e === EV_FINISH) { audioCarStop(); if (campOn) { campFinish(false); campShow('res'); } else { hudResult(race, me, voiceRace.reveals); body.classList.add('f'); } }
   raceCue(e);
 }
@@ -190,6 +199,7 @@ async function netLoad(m, live, home = false) {
   return track;
 }
 function netStart(m, tr) {
+  stopCombatTails();
   keyWait = null; keyNote = '';
   me = m.slot; track = tr; netScore = null; netFresh = true;
   race = raceMake({ track: tr, cars: m.types.length, laps: m.laps, level: m.level, seed: m.race, desc: m.types.map(netDesc), bots: m.bots, grid: m.grid, money: false });
@@ -197,11 +207,16 @@ function netStart(m, tr) {
   race.names = m.names; race.brakes = new Float32Array(race.n); race.paint = Uint8Array.from(m.paints); $('fa').textContent = 'Back to the room';
   prevCars = race.cars.slice(); drawCars = race.cars.slice(); netSeen = race.cars.slice(); netOff.fill(0);
   demo = false; paused = held = false; raceSeed = m.seed; camSnap = true; simAcc = 0; heldMark();
-  voiceNew(race, me); body.className = 'g'; raceFocus(); audioStart(); voicePrepare(race); musicPlay(() => netOn() && race.cars[me * CAR_N + C_FIN] < 0 && !body.classList.contains('f'));
+  voiceNew(race, me); watchPads(race);
+  body.className = 'g'; raceFocus(); audioStart(); voicePrepare(race); musicPlay(() => netOn() && race.cars[me * CAR_N + C_FIN] < 0 && !body.classList.contains('f'));
   return race;
 }
-// The server's final events for the player's car.
-function netEvent(e, i, v) { if (i !== me || !netOn()) return; if (e === EV_FINISH && race.cars[me * CAR_N + C_FIN] < 0) race.cars[me * CAR_N + C_FIN] = v; stepEvent(e, i, v); }
+// Wrecks are authoritative for all drivers. Only our own lap and finish affect the UI.
+function netEvent(e, i, v) {
+  if (!netOn() || (i !== me && e !== EV_WRECK)) return;
+  if (e === EV_FINISH && race.cars[me * CAR_N + C_FIN] < 0) race.cars[me * CAR_N + C_FIN] = v;
+  stepEvent(e, i, v);
+}
 // Race end: put the server's places and times on the finish screen.
 function netEnd(m) {
   if (!netOn() || !body.classList.contains('g')) return;
@@ -222,6 +237,7 @@ function netShift() {
 // From a network race back to a menu screen with the menu car.
 async function netMenu(scr) {
   if (!race.names) return;
+  stopCombatTails();
   const id = ++netLoads;
   if (scr === 'mproom') await netFrame();
   if (id !== netLoads) return;
@@ -242,7 +258,10 @@ let simAcc = 0, lastT = 0, lastLamp = -1, frameN = 0, simTime = 0;
 function gameFrame(dt) {
   dt = min(dt, 0.25); frameN++; voiceFrame(dt); padFrame(performance.now()); navSync();
   if (trailerFrame) return trailerFrame(dt);
-  if (campScr === 'flight') return;
+  if (campScr === 'flight') {
+    if (combatTails.size || shotSounds.size) stopCombatTails();
+    return;
+  }
   if (campScr === 'ending') return endingFrame(dt);
   let online = netOn();
   if (online && netSync(prevCars)) {
@@ -259,7 +278,7 @@ function gameFrame(dt) {
       if (!netReady()) { simAcc = 0; break; }
       keysOut[2] = 255; inputKeys(keysOut); if (!netStep(keysOut[0] & NET_KEYS, keysOut[1], keysOut[2])) { simAcc = 0; break; }
       for (let i = 0; i < race.n; i++) race.brakes[i] = (net.p.btn[i] & (i === me ? IN_BRAKE | IN_BACK : IN_BACK)) && race.cars[i * CAR_N + C_GEAR] !== 0 ? 1 : 0;
-      voiceRace?.tick(netSeen); raceEvents(race, netSeen, -1, netSoon); netSeen.set(race.cars);
+      voiceRace?.tick(netSeen); soundEvents(race, netSeen, netSoon, me, net.p.seq); netSeen.set(race.cars);
     } else {
     if (demo) { if (race.tick > 30) { simAcc -= SIM_DT; steps++; continue; } keysOut[0] = keysOut[1] = 0; } else { keysOut[2] = 255; inputKeys(keysOut); } // menu: cars stand on the grid
     btnA[0] = keysOut[0]; steerA[0] = keysOut[1]; levelA[0] = keysOut[2];
@@ -268,7 +287,7 @@ function gameFrame(dt) {
     race.brakes[0] = (keysOut[0] & (IN_BRAKE | IN_BACK)) && race.cars[C_GEAR] !== 0 ? 1 : 0;
     voiceRace?.tick(prevCars);
     if (replayRec) replayTick(prevCars);
-    if (!demo) raceEvents(race, prevCars, -1, stepEvent);
+    if (!demo) soundEvents(race, prevCars, stepEvent);
     }
     simAcc -= SIM_DT; steps++;
     const C = race.cars, mo = me * CAR_N;
@@ -293,7 +312,8 @@ function gameFrame(dt) {
   camFrame(dt, drawCars, me);
   // start lights: a red per 0.5 s, then green for 2 s
   const lamps = demo ? 0 : race.tick < RACE_COUNT ? min(5, floor(race.tick / (RACE_COUNT / 6)) + 0) : race.tick < RACE_COUNT + 2 * SIM_HZ ? 6 : 0;
-  combatEar(cam); sceneDraw(cam, race, drawCars, lamps, simTime, !demo && optFoes && body.classList.contains('g') && !body.classList.contains('f'));
+  combatEar(cam, !demo && !paused ? race : null, me, drawCars);
+  sceneDraw(cam, race, drawCars, lamps, simTime, !demo && optFoes && body.classList.contains('g') && !body.classList.contains('f'));
   if (!demo) {
     hudFrame(race, me, drawCars); hudNames(race, me, drawCars);
     const o = me * CAR_N, d = race.desc[me], sl = max(C[o + C_SLIP], C[o + C_SLIP + 1], C[o + C_SLIP + 2], C[o + C_SLIP + 3]);
@@ -305,7 +325,8 @@ function gameFrame(dt) {
 const menuShow = (m) => { body.className = m ? 'm' : 'g'; paused = false; if (m) musicStop(); };
 // resume a race paused with Esc
 function heldMark() { $('go').textContent = held ? 'Continue' : 'Race'; $('gn').style.display = held ? '' : 'none'; }
-const raceHold = () => { paused = true; held = true; audioCarStop(); voiceRace?.pause(true); musicStop(); heldMark(); campShow('pause'); };
+const raceHold = () => { paused = true; held = true; audioCarStop(); stopCombatTails(); voiceRace?.pause(true); musicStop(); heldMark(); campShow('pause'); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopCombatTails(); });
 // drop button focus under the race
 const raceFocus = () => { const a = document.activeElement; if (a && a !== body && a.blur) a.blur(); touchDrop(); setTimeout(touchTurn); };
 const raceOn = () => { held = false; paused = false; body.className = 'g'; raceFocus(); heldMark(); audioStart(); voicePrepare(race); voiceRace?.pause(false); musicOn(); };
@@ -414,7 +435,13 @@ $('ol').onchange = () => { optLaps = +$('ol').value; keep('scrapLaps', optLaps);
 $('ob').onchange = () => { optBots = +$('ob').value; keep('scrapBots', optBots); raceNew(raceSeed, demo); };
 $('on').onclick = async () => { const s = (Math.random() * 2 ** 31) | 0; keep('scrapSeed', s); keep('scrapSet', s); optSeed = optSet = s; await raceNew(s, true); setShow(); };
 for (const b of document.querySelectorAll('#m [data-lv]')) b.onclick = () => { gfxSave(gfxPreset(+b.dataset.lv)); frameLimit(gfxFps(+b.dataset.lv), false); optMark(); };
-$('os').onclick = () => { optSound = !optSound; keep('scrapSound', optSound ? '1' : '0'); audioMute(!optSound); optMark(); };
+$('os').onclick = () => {
+  optSound = !optSound; keep('scrapSound', optSound ? '1' : '0');
+  if (optSound) { audioStart(); loadCombatKit(); }
+  else stopCombatTails();
+  audioMute(!optSound); optMark();
+  if (body.className === 'k' && optTab === 'sound' && (campScr === 'opt' || campScr === 'mpopt')) campDraw();
+};
 $('ap').onclick = () => { keep('scrapBoot', '0'); location.reload(); };
 // step driver, car, colour
 const pick = (key, n, d) => (((+kept(key, 0) + d) % n) + n) % n;

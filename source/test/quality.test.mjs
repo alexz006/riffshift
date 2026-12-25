@@ -30,7 +30,10 @@ for (const lv of [0,1,2]) {
   assert.deepEqual([...next.settings], presets[other].map((v,i) => i === 6 ? .65 : v));
   assert.equal(next.FSR, true);
   assert.deepEqual([...(await load({ ...data }, '?lv=' + lv)).settings], presets[lv]);
-  // Interrupted boot, including a Low preset with expensive overrides.
+  data.scrapBoot = '1';
+  assert.deepEqual({ ...(await load(data)).g }, custom);
+  // Interrupted rendering.
+  data.scrapBoot = 'render';
   const safe = await load(data);
   assert.deepEqual([...safe.settings], presets[Math.min(2, lv + 1)]);
   assert.equal(safe.g.distance, 100);
@@ -39,6 +42,46 @@ for (const lv of [0,1,2]) {
 assert.equal((await load({ scrapLv: '1', scrapUp: '1' })).UP, .8);
 assert.deepEqual([...(await load({ scrapLv: '2', scrapGfx: '{"lv":2,"scale":5,"aa":-1}' })).settings], presets[2]);
 console.log('Graphics presets, overrides and recovery passed');
+
+const startup = readFileSync(new URL('../src/gpu.js', import.meta.url), 'utf8').split('// ?debug:')[0];
+async function startGPU(steps) {
+  const dom = { w: { hidden: true }, gpuRetry: { hidden: true }, s: {} };
+  const prefs = {}, requests = [], waits = [];
+  let reloads = 0;
+  const gpu = steps && { requestAdapter: async opts => {
+    requests.push(opts?.powerPreference);
+    const step = steps[requests.length-1];
+    if (!step) return null;
+    return { features: new Set(['timestamp-query']), requestDevice: async ({ requiredFeatures }) => {
+      if (step === 'reject') throw Error('Device unavailable');
+      return { features: new Set(requiredFeatures) };
+    } };
+  } };
+  const result = runInNewContext(`(async () => { ${startup} return hasTS; })()`, {
+    navigator: { gpu }, document: { getElementById: id => dom[id] }, isSecureContext: true,
+    setInterval() {}, clearInterval() {}, setTimeout(fn, ms) { waits.push(ms); fn(); },
+    keep(k, v) { prefs[k] = v; }, location: { reload() { reloads++; } }, console: { warn() {} }
+  });
+  if (steps?.includes('ok')) {
+    const hasTS = await result;
+    assert.equal(prefs.scrapBoot, 'render');
+    assert.equal(dom.gpuRetry.hidden, true);
+    return { hasTS, requests, waits };
+  }
+  await assert.rejects(result, /WebGPU/);
+  assert.equal(prefs.scrapBoot, undefined);
+  assert.equal(dom.gpuRetry.hidden, false);
+  assert.equal(reloads, 0);
+  dom.gpuRetry.onclick();
+  assert.equal(reloads, 1);
+  return { requests, waits };
+}
+assert.deepEqual(await startGPU(['ok']), { hasTS:true, requests:['high-performance'], waits:[] });
+assert.deepEqual(await startGPU([null, 'ok']), { hasTS:true, requests:['high-performance', undefined], waits:[350] });
+assert.equal((await startGPU(['reject', 'ok'])).hasTS, false);
+assert.deepEqual((await startGPU([])).waits, [350, 1200]);
+assert.deepEqual((await startGPU(null)).requests, []);
+console.log('WebGPU startup passed');
 for (const hz of [60, 90, 120, 144, 165, 240]) {
   const { frameDue, frameLimit } = await load({});
   for (const rate of [30, 60, 120, 0]) {

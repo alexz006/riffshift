@@ -43,16 +43,17 @@ function ceremonyWidth(){
 }
 // Hand the worker the list of this build's files.
 async function offlineKeep() {
-  if (!isSecureContext || !navigator.serviceWorker || BUILD === 'dev') return;
+  if (location.protocol === 'file:' || !isSecureContext || !navigator.serviceWorker || BUILD === 'dev') return;
   try {
     const ask = ++copyAsk; copyKept = false; await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready;
     const url = (f) => new URL(ver(f), location.href).href, files = Object.keys(VER).filter((f) => f !== 'voice.js');
-    reg.active.postMessage({ build: BUILD, core: files.filter((f) => !/^(sky|mp3)\//.test(f)).map(url), more: [], known: files.map(url), ask });
+    const core = files.filter(f => !/^(sky|mp3)\//.test(f));
+    reg.active.postMessage({ build: BUILD, core: core.map(url), more: [], known: files.map(url), ask });
   } catch (e) { console.warn('no offline copy: ' + e); }
 }
 const buildNew = () => { if (!newBuild) { newBuild = true; menuRedraw(); } };
 if (isSecureContext && navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', ({ data }) => { if (data.newer) buildNew(); if (data.ask === copyAsk) copyKept = data.kept; });
-addEventListener('online', () => { if (!copyKept) offlineKeep(); });
+addEventListener('online', () => { if (!copyKept) offlineKeep(); loadCombatKit(); });
 // Look for a newer page, at most every ten minutes.
 async function buildCheck() {
   if (BUILD === 'dev' || location.protocol === 'file:' || document.hidden || performance.now() - buildAt < 6e5) return;
