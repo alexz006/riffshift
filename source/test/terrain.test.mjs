@@ -149,8 +149,7 @@ for (let p = 0; p < builders.length; p++) {
   console.log('PASS stage', p+1, visible, 'of', p ? 16 : 40, 'tracks with visible relief');
 }
 
-// Drive across a junction at race speed. Both cars must clear the ramp,
-// cross the other lane in the air and regain wheel contact on their own road.
+// Drive across a junction at race speed: clear the ramp, cross the other lane in the air, land on the own road.
 for (const track of [S.trackMake(9770,3), S.trackMake(977,3,1,{len:3,wid:2})]) {
   const [, at] = track.jumps.find(([, j]) => track.cross.some(c => [c.a,c.b].includes(j+13)));
   for (const type of [0, 8]) {
@@ -331,7 +330,7 @@ for (let p=0;p<S.STAGES.length;p++) for (const division of [0,1]) for (const see
 }
 assert.ok(forks>0 && plain>0,'fork only when there is room on NeoMojara');
 
-// These seeds used to escape from a D loop into a plain A outline at minimum length.
+// Seeds that keep the D loop at minimum length.
 for (const [p,seeds] of [[3,[6839,26379]],[4,[7816,19540]],[5,[7816,13678,20517]]]) {
   for (const seed of seeds) for (const division of [0,1]) {
     const t = S.trackMake(seed,p,division,{len:-5,wid:7});

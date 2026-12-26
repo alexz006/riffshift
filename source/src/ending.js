@@ -259,8 +259,7 @@ function endingShow(stage,show){
           if(elapsed>4.5 && elapsed-dt<=4.5) caption.textContent='The cup is yours, '+DRIVERS[show.driver].name+'!';
         }
         applause?.(state==='award' && elapsed>1 ? .75 : time<3 ? .49 : state==='clip' ? 0 : .075);
-        // Crossfade the entire stage over the last rendered frame. The race
-        // canvas stays at its native size and never gets a black cover.
+        // Crossfade the entire stage over the last rendered frame.
         if(zoom===1 && backdrop.style.opacity==='0') return;
         const fade=zoom*zoom*(3-2*zoom);
         backdrop.style.opacity=String(1-fade);

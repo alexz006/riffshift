@@ -520,8 +520,7 @@ function faceDepth(tr, hint, px, py, pz, x, y, zLo, zHi, pad) {
 function carWalls(race, ci, hint, driving, steer) {
   const C = race.cars, o = ci * CAR_N, d = race.desc[ci], tr = race.track, n = tr.n, q = tr.quad;
   const wallHeight = trackWallHeight(tr);
-  // After the centre leaves the road, ignore only the back face of
-  // the rail it cleared. A falling corner must not pull the car back.
+  // With the centre off the road, ignore the back face of the rail it cleared.
   const offRoad = C[o + C_TILE] < 0, tall = d.restZ + d.z0 > wallHeight;
   // speed into the rail at which a tyre mounts it (a wheel striking a step without bounce), for a floor higher than the rail
   const climb = !tall ? 0 : d.wheelR > wallHeight ? sqrt(2 * G_ACC * wallHeight) * d.wheelR / (d.wheelR - wallHeight) : Infinity, tyreZ = C[o + C_PZ] + d.wz - d.travel - d.wheelR;

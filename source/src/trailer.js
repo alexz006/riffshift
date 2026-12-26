@@ -1,5 +1,5 @@
 // Seconds on screen, seconds since green, playback rate, camera car, lens, optional projectile index.
-// Each reel runs forward so cuts can reuse the previous interpolation buffers.
+// The shots of a reel run forward and share the interpolation buffers.
 const TRAILER_REELS = [
   { planet:0, start:0, shots:[
     [0,-2.8,1,2,'wide'], [1.8,-1,1,0,'wheel'], [3,.2,1,3,'front'],
@@ -45,7 +45,7 @@ function trailerRace(p) {
   return {r,prev,step,desc};
 }
 
-// Generate compact footage in memory. Never touch the campaign recorder or save.
+// Generate compact footage in memory, apart from the campaign recorder and save.
 async function trailerFilm(reel) {
   const {r,prev,step,desc}=trailerRace(reel.planet);
   watchPads(r);
@@ -219,8 +219,7 @@ async function trailerOpen(){
       }
     }
     if(building){
-      // Step through road, walls and terrain under the card. Finish in time
-      // for the first shot even if the frame rate is unusually low.
+      // Build the road, walls and terrain in steps under the card, all at once when the first shot is due.
       while(!building.next().done) if(time<shots[0][0])return;
       building=null;
     }

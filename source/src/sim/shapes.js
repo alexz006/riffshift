@@ -230,8 +230,7 @@ function shapeGrid(plan, stage, target, run, random, tight) {
   return {vx,vy,nx,rc};
 }
 
-// Measure the finished centreline in its smallest enclosing rectangle.
-// A long diagonal chain of loops can otherwise look square.
+// Aspect of the finished centreline in its smallest enclosing rectangle.
 function shapeAspect(t) {
   let best = Infinity, aspect = 1;
   for (let a=0; a<90; a++) {

@@ -31,7 +31,7 @@ struct Frame {
 @group(0) @binding(8) var rockT: texture_2d_array<f32>;
 @group(0) @binding(9) var rockS: sampler;
 fn printUV(p: vec2f) -> vec2f {
-  // Bias the map into view and snap to whole texels so old prints stay still.
+  // Bias the map into view and snap it to whole texels.
   let ahead = vec2f(F.vp[0].w,F.vp[1].w);
   let k = F.detail.z;
   let centre = round((F.eye.xy + 16.*k*ahead)*16.)/16.;
@@ -617,7 +617,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @builtin(vertex_index) id: u32) -> VO {
   /* groundMesh appends outcrops after the regular terrain grid. */
   let stone = id >= ${(BASIN_N + 1) ** 2}u;
-  // Only vertices on the level channel bed contribute, never a cliff crossing its elevation.
+  // Only vertices on the level channel bed contribute.
   let pool = !stone && n.z < 0.;
   let channel = select(0.,1.,!stone && p.z == ${INFERNOX_LAVA_Z});
   let scale = select(1.,length(n),!stone && (F.sty.x == 6. || F.sty.x == 1.));
@@ -2901,7 +2901,7 @@ fn crumple(q: vec3f) -> f32 { return vnoise(q.xy * 2.6 + q.z * 1.9 + 3.) * .7 + 
   }
   else if (mat == 13) {
     /* ice crystal: uv.x id, uv.y -1..1 across a face. Refracted interior, clouds, breaks, frost, snow */
-    // Interpolation noise in the crystal ID would change the panel hash per pixel.
+    // Crystal ID without interpolation noise.
     let w = i.wp; let sid = i.shaftId; let ed = abs(i.uv.y);
     let d = distance(F.eye.xyz, w); let rd = refract(-v, n, .76);
     let o = w + vec3f(sid * 7.3, sid * 3.1, sid * 5.7);

@@ -1,6 +1,5 @@
-// Keep the history with the race, including off-camera drivers. The GPU only
-// needs the nearby strips. Keep 16 texels per metre and an even map size
-// so the grid stays aligned when the coverage changes (64 m at 100%).
+// Track history of a race, off-camera drivers included.
+// The GPU map holds the nearby strips: 16 texels per metre, even size.
 const trailHistory = new WeakMap();
 const trailTexture = distance => {
   const size = 2 * Math.round(512 * distance / 100);
@@ -196,7 +195,7 @@ function trailStep(r, C) {
   while (expired<h.puffs.length && (r.tick-h.puffs[expired].tick)*SIM_DT>.86) expired++;
   if (expired) h.puffs.splice(0,expired);
   if (r.tick <= RACE_COUNT) return h;
-  // Age the shared tracks by the local lap, even if a bot is far ahead.
+  // Age the shared tracks by the local lap.
   const viewer = r === race && me >= 0 && me < r.n ? me : 0;
   h.lap=max(h.lap,raceProgressMetres(r,viewer)/tr.len);
   for (let i=0;i<r.n;i++) {

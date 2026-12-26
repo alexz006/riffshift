@@ -1,5 +1,4 @@
-// Short, steep ramps and a raised straight. Flatten the road between the
-// ramps so that a car can settle before it goes over the far edge.
+// Short, steep ramps and a raised straight, with the road between them flattened.
 const TABLE_JUMP = 5;
 const jumpSlots = tr => tr.jumps.reduce((sum, [k]) => sum + (k === 1 ? 2 : 1), 0);
 function terrainStraight(tr, turn, used, gapRun, seed, alt) {
@@ -191,7 +190,7 @@ function terrainApply(tr, seed, gapRun, trailer, style, ridges, hill) {
   const { n, px, py, pz } = tr, state = new Int32Array([seed ^ 0x4ab79d13]);
   const random = () => rngStep(state, 0), wrap = i => (i + n) % n;
   const busy = new Uint8Array(n), dz = new Float64Array(n);
-  // 1 may only move as a unit, 2 must stay at the original height.
+  // 1 moves as a unit, 2 stays at the original height.
   const reserve = (a, b, lock = 2) => {
     for (let i = a; i <= b; i++) busy[wrap(i)] = max(lock, busy[wrap(i)]);
   };
@@ -205,16 +204,14 @@ function terrainApply(tr, seed, gapRun, trailer, style, ridges, hill) {
   for (const [kind, at] of tr.jumps)
     reserve(at - (kind === 3 ? gapRun : 10), at + jumpSpan(tr, kind) + JUMP_LAND + (kind === 4 ? 4 : 0), 1);
 
-  // Fit the whole candidate before touching the road. Bound the extra height
-  // and the resulting grade. A failed fit never requests another circuit.
+  // Fit the whole candidate before touching the road, within the height and grade limits.
   function apply() {
     for (const { a, b } of tr.cross) if (dz[a] !== dz[b]) return false;
     let scale = 1;
     for (let i = 0; i < n; i++) {
       if (busy[i] === 2 && dz[i]) return false;
       const j = (i + 1) % n, d = dz[j] - dz[i];
-      // Limit convex curvature as well as grade. A short, gentle ramp can
-      // still unload the suspension when the car goes over its crest.
+      // Limit the convex curvature as well as the grade.
       const prev = wrap(i - 1), bend = dz[i] - dz[prev] - d;
       if (bend > 1e-10) {
         const base = 2 * pz[i] - pz[prev] - pz[j];

@@ -65,8 +65,7 @@ function arcsOf(t, threshold) {
 function checkCoaster(t, direction, label, minRise = 13) {
   const turns = arcsOf(t,.012).filter(a => Math.abs(Math.abs(a.angle)-Math.PI)<.22);
   const z = t.uz;
-  // Several half-turns may be adjacent. The long one must climb or descend
-  // all the way through the arc, with its crest outside the bend.
+  // The long half-turn climbs or descends all the way through the arc, with its crest outside the bend.
   const turn = turns.find(({start,end}) => direction*(z[end]-z[start]) >= minRise);
   assert.ok(turn,'missing graded half-turn '+label);
   const {start,end} = turn;
@@ -133,7 +132,7 @@ function checkLap(t,p,profile,label) {
     assert.ok(Math.abs(t.uz[j]-t.uz[(j+1)%t.n]) <= (bridge ? .2 : .120001)*t.dl[j],'grade '+label);
   }
   for (const c of t.cross) if (c.kind===2) assert.ok(Math.abs(t.pz[c.a]-t.pz[c.b]) < .01,label);
-  // A missing feature must not leave a hole or a respawn point behind.
+  // A missing feature leaves no hole and no respawn point.
   let holes = 0;
   for (const [kind,j] of t.jumps) {
     if (kind===3) {
@@ -214,8 +213,7 @@ assert.ok(waves>0,'stage two waves on the outer loop');
 assert.ok(bends>0,'stage two S bends reverse banking');
 console.log('PASS 72 playable forms, repeatability, starts, grades, crossings and landings');
 
-// Simulate a landing on a nearby, unrelated arm after a gap launch.
-// The race must not accept a shortcut or restore on the other arm.
+// A landing on an unrelated arm after a gap launch gives no shortcut and no restore there.
 for (const p of [3,4]) {
   // Fixed legacy layouts keep the adjacent arm within 60 m despite wider live bends.
   const t = S.trackMake(p === 3 ? 53735 : 14655,p,1);

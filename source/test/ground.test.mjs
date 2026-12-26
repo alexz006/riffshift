@@ -57,8 +57,7 @@ for (const seed of [20261207, 7, 1234]) {
       check(name+' Infernox wall '+side, hit(0) === below && !hit(.45));
     }
   });
-  // Follow the full exit: the nose drops below rail height several steps
-  // after crossing it. Only the normal fall recovery should return the car.
+  // Follow the full exit until the normal fall recovery returns the car.
   for (const side of [-1,1]) {
     const drive = (type, speed) => {
       const race = S.raceMake({track, cars:1, desc:[{type}]}), C = race.cars;

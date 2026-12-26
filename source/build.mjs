@@ -60,7 +60,7 @@ bank.room = [room.level, readFileSync(path.join(dir, 'room.wav'), 'base64')];
 const bankFile = 'sfx/standard.js', bankPrefix = 'document.currentScript.bank=';
 mkdirSync(path.join(here, '..', 'sfx'), { recursive: true });
 writeFileSync(path.join(here, '..', bankFile), bankPrefix + JSON.stringify(bank) + ';\n');
-// An incremental build must not publish banks left over from older builds.
+// Delete the sound banks of older builds.
 for (const name of ['arcade', 'plasma', 'titan']) {
   const file = path.join(here, '..', 'sfx', name + '.js');
   if (existsSync(file) && readFileSync(file, 'utf8').startsWith(bankPrefix)) unlinkSync(file);

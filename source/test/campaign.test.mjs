@@ -296,8 +296,7 @@ for (const profile of [sim.TRACK_DEFAULT, {len: -5, wid: 7}]) {
   }
 }
 store.delete('scrapTrack_len'); store.delete('scrapTrack_wid');
-// The preferred plan can fail on a short track. Keep trying for an exact
-// match, then keep the right family even if another scheme was built.
+// Try for an exact match first, then for the right family.
 for (const exact of [true, false]) {
   let attempts = 0;
   const g = load(save, seed => {
@@ -350,7 +349,7 @@ function picker(saved, query, planet, profile) {
   assert.equal(saved.get('scrapSeed'), 34);
 }
 {
-  // A saved choice no longer in the regenerated set still opens first.
+  // A saved choice missing from the regenerated set opens first.
   const saved = new Map([['scrapSet', 34], ['scrapSeed', 977]]);
   const p = picker(saved, undefined, 0, sim.TRACK_DEFAULT);
   await p.setShow();

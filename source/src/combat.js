@@ -22,7 +22,7 @@ function combatWave(row,n,rate){
   const points=envelopes[row], mix=new Float32Array(n);
   let seed=[25,116,95,39,15,2][row];
   for(const [band,hz] of [60,115,220,450,900,1800,3600,7200,14400].entries()){
-    // Two cascaded bandpasses. Warm up before the attack to avoid a thin onset.
+    // Two cascaded bandpasses, warmed up before the attack.
     const w=2*Math.PI*hz/rate, a=.45*Math.sin(w);
     const b=a/(1+a), c=2*Math.cos(w)/(1+a), d=(1-a)/(1+a);
     let x1=0,x2=0,y1=0,y2=0,z1=0,z2=0,level=0,slope=0,end=0,point=0;
@@ -125,8 +125,7 @@ function combatStart(){
     else combatBuffers.push(buffer);
   }
 }
-// Listen at the driver's car. Look-ahead, camera height and zoom must not
-// move the listener. Only the screen's right axis follows the camera.
+// Listener at the driver's car. Only the screen's right axis follows the camera.
 const ear={x:0,y:0,z:0,rx:1,ry:0,vx:0,vy:0,vz:0};
 function combatEar(eye,r,player=0,cars=r?.cars){
   const fx=eye.tx-eye.ex, fy=eye.ty-eye.ey, l=Math.hypot(fx,fy);
@@ -217,8 +216,7 @@ function playShot(desc,mount,x,y,z,scale){
   if(gun)combatPlay(gun.look===1?2:gun.every<=.1?0:1,x,y,z);
 }
 
-// The muzzle cue stays at launch. A separate, quiet air sound travels with
-// the projectile, even when it passes the listener seconds after launch.
+// The muzzle cue stays at launch, a quiet air sound travels with the projectile.
 const shotSounds=new Map(), airLoops=new WeakMap();
 function flightLoop(buffer){
   if(airLoops.has(buffer))return airLoops.get(buffer);
@@ -283,8 +281,7 @@ function moveBeam(s,S,q){
 function moveFlight(s,S,q,level,initial){
   s.level=level;s.x=S[q];s.y=S[q+1];s.z=S[q+2];
   const dx=s.x-ear.x,dy=s.y-ear.y,dz=s.z-ear.z;
-  // Positive radial speed means receding. Use velocities rather than frame
-  // deltas, so a camera cut or network position correction cannot spike pitch.
+  // Radial speed from the velocities, positive when receding.
   const radial=((S[q+S_V]-ear.vx)*dx+(S[q+S_V+1]-ear.vy)*dy+(S[q+S_V+2]-ear.vz)*dz)/
     Math.sqrt(dx*dx+dy*dy+dz*dz+4);
   const pitch=s.motion.rate*343/(343+clamp(radial,-92,128));

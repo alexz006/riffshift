@@ -54,7 +54,7 @@ async function campaignFlight(from,to) {
           hint.className='h';
           hint.style.cssText='position:absolute;bottom:32px;left:50%;transform:translateX(-50%);font-size:30px;pointer-events:none';
           hint.textContent='Tap, click or press Space to begin';
-          // Avoid flashing the prompt while a permitted context starts up.
+          // Show the prompt after 180 ms without a running context.
           const timer=setTimeout(()=>stage.appendChild(hint),180);
           const options={signal:inputs.signal};
           AC.addEventListener('statechange',start,options);
@@ -72,7 +72,7 @@ async function campaignFlight(from,to) {
       }
       function animate(now) {
         try {
-          // A delayed frame or restored tab must not jump over a whole shot.
+          // Advance by at most 50 ms per frame.
           t+=clamp(now-previous,0,50)/1000;
           previous=now;
           draw(t,waiting);

@@ -3714,9 +3714,7 @@ function smokeMesh(tr, wall, mistZ = null) {
 // ---- ground height grid
 // depth of the land under the road, more on a coarse grid
 function groundSink(tr) { trackGround(tr, 0, 0); /* sets the land extent */ return 0.4 + tr.gspan / TERR_N * 0.25; }
-// Clusters of sandstone or ice crystals, rooted at grid vertices. Keep the whole
-// footprint outside the road, including elevated decks and jump corridors.
-// Match the simulation at the verge, then blend into the planet's ridges.
+// Land heights: level with the simulation at the verge, ridges of the planet beyond it.
 function plateauLand(tr, N, cell, marsh) {
   const H = new Float32Array((N+1)**2), clear = new Float32Array(H.length).fill(100), cap = new Float32Array(H.length).fill(1e9);
   const below = new Set(tr.cross.filter((c) => c.kind === 1).flatMap((c) => Array.from({length: 33}, (_, i) => ((c.a === c.up ? c.b : c.a)+i-16+tr.n)%tr.n)));
@@ -3763,8 +3761,6 @@ function plateauLand(tr, N, cell, marsh) {
   return { H, clear };
 }
 
-// Verdigris: hollow oxidised stacks and fluted cups. Keep the same groups
-// across detail levels and vary only the tessellation of the rings.
 // A torn copper pipe: joint collars, a ragged split rim and rusted holes through both faces.
 function copperPipe(verts, ids, roll, x, y, z, r, h, lean) {
   const q = gfxActive.terrain, sides = [44,24,14][q], rows = [[0,.13,.26,.39,.5,.58,.65,.72,.79,.86,.93,1],[0,.25,.5,.65,.8,.9,1],[0,.5,.75,1]][q].map((f) => [f,1]);
@@ -3796,6 +3792,7 @@ function copperPipe(verts, ids, roll, x, y, z, r, h, lean) {
     for (const face of [[p-1,o-1,p],[p,o-1,o]]) if (!face.every((a) => gone[a])) ids.push(...face.map((a) => base+a));
   }
 }
+// Verdigris: hollow oxidised stacks and fluted cups, the same groups at every detail level.
 function verdigrisStacks(tr, v, clear, N, cell) {
   const verts = [], ids = [], step = ceil(25/cell);
   for (let j = step; j < N; j += step) for (let i = step; i < N; i += step) {
@@ -4511,11 +4508,10 @@ function groundMesh(tr, basin = false) {
     const o = (j * (N + 1) + i) * 6, h = (a, b) => H[clamp(b, 0, N) * (N + 1) + clamp(a, 0, N)];
     let nx = (h(i - 1, j) - h(i + 1, j)) / (2 * cell), ny = (h(i, j - 1) - h(i, j + 1)) / (2 * cell); const l = hypot(nx, ny, 1);
     v[o] = cx + (i / N - 0.5) * span; v[o + 1] = cy + (j / N - 0.5) * span; v[o + 2] = H[j * (N + 1) + i]; v[o + 3] = nx / l; v[o + 4] = ny / l; v[o + 5] = 1 / l;
-    // The grid normal always points up. Reserve its sign for local lava beds.
+    // A negative normal marks the local lava beds.
     if (molten?.[j*(N+1)+i]) v[o+5] *= -1;
   }
-  // Keep the contact triangles near the track at every setting. Distant blocks
-  // share their full perimeter with neighbours so coarser fans cannot leave cracks.
+  // Full detail near the track, coarser fans with a shared perimeter farther away.
   const step = basin ? [1, 4, 8][gfxActive.terrain] : 1;
   let count = 0;
   for (let j = 0; j < N; j += step) for (let i = 0; i < N; i += step) {

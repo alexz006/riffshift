@@ -29,8 +29,7 @@ function replayMoment(rec, kind, rival = -1, points = REPLAY_POINTS[kind], tick 
   const last = rec.race.cars[C_LAPS] >= rec.race.laps;
   rec.moments.push({ kind, rival, tick, points: points > 0 && last ? points * REPLAY_LAST : points });
 }
-// Single mounts keep their numeric value in old clips. A volley carries every
-// mount that spent a charge, once per gun even when it fires two projectiles.
+// Mount that fired: a number for a single one, every mount that spent a charge for a volley.
 function shotMount(r,prev,i){
   const o=i*CAR_N;
   if(!r.desc[i].extras?.length)return 0;
@@ -290,8 +289,7 @@ function replayShots(clip, map) {
       if(score>best){best=score;j=k;}
     }
     s.side=abs(bend(j))>.12 ? (bend(j)>0 ? 1 : -1) : (clip.planet+i)%2 ? 1 : -1;
-    // A panning trackside camera. Choose the clearer side of the bend;
-    // a tight hairpin must not carry the car through the lens.
+    // A panning trackside camera on the clearer side of the bend.
     if(s.view==='bank'){
       const p=point(j), c=cos(p.yaw), d=sin(p.yaw);
       let clearance=-Infinity;
@@ -416,8 +414,8 @@ function replayPlayer(clip, directed = false) {
       dx/=weight;dy/=weight;fov+=min(.14,(weight-1)*.12);
     }
     eye.tx=x+c*lead+dx;eye.ty=y+s*lead+dy;eye.tz=z+.65;
-    // Probe the road under the lens and between it and the player. Raise
-    // quickly over a crest, then settle gradually instead of snapping down.
+    // Probe the road under the lens and between it and the player.
+    // Raise quickly over a crest, settle gradually after it.
     let required=z+height;
     for(let j=1;j<=4;j++){
       const t=j/4,px=mix(x,eye.ex,t),py=mix(y,eye.ey,t);

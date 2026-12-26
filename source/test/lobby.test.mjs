@@ -232,8 +232,7 @@ o.net.close();
   check(told === 'version' && shut, 'a connection of another protocol version is told so and closed at the next round', told);
   o.net.close();
 }
-// A slow room can time out while its worker is busy. A later result must
-// not start the old race or prevent a new attempt on the same connection.
+// A slow room times out while its worker is busy. Its late result is dropped and a new attempt works.
 {
   const o = setup({tracks:[[5,31337]]}); await o.start();
   const [runner] = await o.party(1, {});

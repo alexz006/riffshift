@@ -501,8 +501,7 @@ function damageSmoke(r, cars, cam) {
       (.36+.26*k+a*(.6+.5*k))*(.85+.3*s),(.2+.42*k)*(1-a)**2*(1-sstep(.7,1,far)),-1,s,a);
   }
 }
-// Keep exhaust in world space after impact. A shot slot can be reused
-// while the previous exhaust is still fading, so also match launch ticks.
+// Exhaust kept in world space after impact, matched by shot slot and launch tick.
 const exhaustHistory=new WeakMap();
 function rocketSmoke(r,cam) {
   const S=r.shots, now=r.tick, duration=24;
@@ -593,8 +592,7 @@ function blastSparks(x,y,z,t,hash,count,scale) {
     plume(x+vx*t*scale,y+vy*t*scale,z+ht*scale,(.024+.045*hash(j*53))*sqrt(scale),fade,1,h,t,vx*len,vy*len,(vz-24*t)*len,2);
   }
 }
-// Visual only. Count ground travel once per simulation tick, even when
-// several frames are drawn at the same tick (pause, slow motion).
+// Ground travel of the treads, counted once per simulation tick.
 const treadTravel = new WeakMap(), TREAD_DISTANCE = 120;
 function treadDistances(race, cars) {
   const tick = max(0, race.tick - RACE_COUNT);

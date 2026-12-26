@@ -10,7 +10,7 @@ function wallScale(style) {
 function trackWallHeight(tr) {
   return tr.trailerWallHeight ?? TRACK_WALL * wallScale(PLANETS[tr.planet]?.road);
 }
-// A break in the upper deck still has a lower landing with its own rails.
+// Lower landing with its own rails under a break in the upper deck.
 const lowerRail = (tr, i) => (tr.gap[i] & 4) && tr.under[i];
 const railBase = (tr, i, a, b, u) => lowerRail(tr, i)
   ? mix(tr.uz[i], tr.uz[(i + 1) % tr.n], u)
@@ -223,8 +223,7 @@ function trackFinish(tr, seed, selected, tuning) {
   return tr;
 }
 
-// Try the requested variant, then its two siblings. An obstacle never
-// displaces a safe outline. Keep the best placement on that outline.
+// Try the requested variant, then its two siblings, and keep the best placement on the first safe outline.
 function trackForm(seed, pl, division, target, width) {
   const first = shapeIndex(seed), family = first % 4;
   const dir = seed & 64 ? 1 : -1;
@@ -411,8 +410,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     if (bend(cA, -sw, sw) * step > 0.06 || bend(cB, -sw, sw) * step > 0.06) return null;
   }
   const nearX = (j, d) => xs.some(([cA, cB]) => circ(((j % n) + n) % n, cA) < d || circ(((j % n) + n) % n, cB) < d);
-  // Keep the grid clear of both flanks of the hill. On cramped layouts
-  // allow a shorter climb on retries so the jump still has a landing.
+  // Keep the grid clear of both flanks of the hill, with a shorter climb on cramped layouts.
   const hill = plan?.coaster ? {crest:coasterCrest(kap,plan.coaster), span:profile.tight ? 48 : clamp(floor(.18*n),54,64)} : null;
   if (hill && hill.crest < 0) return null;
   // The protected grid extends 14 tiles behind the line and 8 ahead.
@@ -526,7 +524,7 @@ function trackTry(seed, pl, division, originalSeed = seed, profile = {}, alt = f
     tr.jumps.push([kind, at]);
     mark(at-10, at+span+JUMP_LAND+(plan && kind === 4 ? 4 : 0), 1);
     if (P.gapRun && (!plan || kind === 3)) {
-      // A single gap still needs the entire respawn approach.
+      // Reserve the entire respawn approach of the gap.
       mark(at-gapRun, at+pair+span+JUMP_LAND, 1);
       if (pair) tr.jumps.push([3, md(at+pair)]);
     }

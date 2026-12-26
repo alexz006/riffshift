@@ -651,7 +651,7 @@ function raceStep(race, btn, steer, level) {
   }
 }
 
-// A tilted car can touch a dune with one wheel while its centre is still over a hollow.
+// Check each wheel of a tilted car against the dune.
 function carTouchesSand(tr, C, o, d) {
   cbBasis(C, o);
   for (let w = 0; w < 4; w++) {
@@ -783,8 +783,7 @@ function clearHeapContacts(race, i) {
   race.heapExcess.fill(0, i * stride, (i + 1) * stride);
 }
 
-// All entrants see the same pre-impact heap. The exit margin only rearms
-// the contact. It never widens the braking zone or holds the car back.
+// Slow every car by the heap as it was before the impact. The exit margin rearms the contact.
 function hitHeap(race, k, number) {
   const contact = race.heapContacts, excess = race.heapExcess, stride = contact.length / race.n;
   const a = k * ITEM_N, T = race.track.items, C = race.cars;
@@ -796,8 +795,7 @@ function hitHeap(race, k, number) {
     if (C[o + C_DEAD] > 0 || abs(x) + abs(y) > 8) { contact[b] = excess[b] = 0; continue; }
     cbBasis(C, o);
     const lx = x*cb00 + y*cb10 + z*cb20, ly = x*cb01 + y*cb11 + z*cb21, lz = x*cb02 + y*cb12 + z*cb22;
-    // Hold the entry footprint until exit, even when the hit shrinks the pile.
-    // The extra 15 cm only debounce contact. They never limit speed.
+    // Hold the entry footprint until exit, with a 15 cm margin.
     const entry = contact[b] ? contact[b] - 1 : wear, radius = .8 * heapScale(entry);
     if (abs(lx) > d.hx + radius + .15 || abs(ly) > d.hy + radius + .15 || lz < -1.35 || lz > d.z0 + .65) {
       contact[b] = excess[b] = 0;
