@@ -38,15 +38,27 @@ for (const flag of ['crossRoad', 'deck']) {
   track[flag][a + 4] = keep;
 }
 
-// A flight across the inside of a bend that lands 8 tiles ahead.
+// A flight over the inner rail of a sharp bend: off the road, back 7 to 12 tiles ahead, down on the wheels.
 {
   const race = S.raceMake({ track, cars: 1, laps: 3, seed: 977, desc: [{ type: 0 }], bots: [0], grid: [0] }), C = race.cars;
   let fell = false; race.onFall = () => { fell = true; };
-  S.carPlace(race, 0, 184, 0, 0);
-  C[0] = -2.511; C[1] = 313.845; C[2] = 4.281; S.carSetEuler(C, 0, 0, 0, .1467);
-  C[S.C_VX] = 39.57; C[S.C_VX + 1] = 5.848; C[S.C_VZ] = 2; C[S.C_LAST] = C[S.C_HINT] = C[S.C_TILE] = 184;
+  const from = find(track, (i) => plain(track, i, i + 14) && bend(track, i, i + 9) && Math.abs(turn(track, i, i + 9)) > .9, 'sharp bend'), to = from + 10;
+  const side = Math.sign(turn(track, from, to)) * (track.hw - .5);
+  S.carPlace(race, 0, from, 0, side);
+  const dx = track.px[to] - track.dy[to] * side - C[0], dy = track.py[to] + track.dx[to] * side - C[1], l = Math.hypot(dx, dy);
+  C[2] = Math.max(track.pz[from], track.pz[to]) + 3; S.carSetEuler(C, 0, 0, 0, Math.atan2(dy, dx));
+  C[S.C_VX] = dx / l * 40; C[S.C_VX + 1] = dy / l * 40; C[S.C_VZ] = 12; C[S.C_LAST] = C[S.C_HINT] = C[S.C_TILE] = from;
   const btn = new Uint8Array(1), steer = new Int8Array(1);
-  for (let t = 0; t < 90; t++) S.raceStep(race, btn, steer);
-  assert.ok(!fell && C[S.C_TILE] >= 192 && C[S.C_LAST] === C[S.C_TILE], `tile ${C[S.C_TILE]}, counted ${C[S.C_LAST]}`);
+  let off = false, jump = 0, down = false;
+  for (let t = 0; t < 90 && !down; t++) {
+    const last = C[S.C_LAST];
+    S.raceStep(race, btn, steer);
+    if (C[S.C_TILE] < 0) off = true;
+    else if (off && !jump) jump = C[S.C_LAST] - last;
+    else if (jump) down = !!(C[S.C_FLAGS] & 1);
+  }
+  assert.ok(off, 'the car never left the road');
+  assert.ok(jump >= 7 && jump <= 12, `counted ${jump} tiles on return`);
+  assert.ok(down && !fell, 'the car did not land on the road');
 }
 console.log('corner ok');

@@ -285,7 +285,7 @@ const gGate6 = mPack(gateMesh6(TRACK_HW)), gLamp6 = mPack(lampMesh6());
 const gGate5 = mPack(gateMesh5()), gLamp5 = mPack(lampMesh5()); // style 5: segmented ring and light channels
 const gGate3 = mPack(gateMesh3(TRACK_HW)), gLamp3 = mPack(lampMesh3()); // style 3: bronze arch, bell lamps
 const gGate2 = mPack(gateMesh2(TRACK_HW)); // style 2: ice gate
-const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map(P => mPack(puddleMesh(PUDDLES[P.key]))), gSlow = PLANETS.map(P => mPack(P.key === 'cinder' ? driftMesh(true,true) : P.key === 'ochre' ? driftMesh(true) : P.pool ? puddleMesh(PUDDLES.toxic) : P.key === 'brine' ? driftMesh() : slowMesh(P.heap))), gItem = [null, fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
+const gGate = mPack(gateMesh(TRACK_HW)), gLamp = mPack(lampMesh()), gLamp1 = mPack(lampMesh1()), gLamp2 = mPack(lampMesh2()), gMine = mPack(mineMesh()), gMine2 = mPack(ballMineMesh()), gMine3 = mPack(spikesMesh()), gBall = mPack(ballMesh()), gShot = [mPack(rocketMesh()), mPack(orbMesh())], gOil = PLANETS.map(P => mPack(puddleMesh(PUDDLES[P.key]))), gSlow = PLANETS.map(P => mPack(P.key === 'cinder' ? driftMesh(true,true) : P.key === 'ochre' ? driftMesh(true) : P.pool ? puddleMesh(PUDDLES[P.pool]) : P.key === 'brine' ? driftMesh() : slowMesh(P.heap))), gItem = [null, fixMesh(), ammoMesh(), boostMesh(), null, null, moneyMesh(), shellMesh()].map((m) => m && mPack(m));
 const pAsh = FX_ASH ? await (() => { const m = mod(ASH_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'), 'ash');
   return RP({ label: 'ash', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: VB_PLAIN },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list', cullMode: 'none' } }); })() : null;
@@ -811,7 +811,7 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
         const sp = kind && kind !== 5 ? time * 1.7 + e : e * 2.4, cs = cos(sp / 2), sn = sin(sp / 2), up = flat ? 0 : 0.8 + 0.08 * sin(time * 2.2 + e);
         mat4Pose(instF, k * INST_F, T[a + IT_X] + nx * up, T[a + IT_X + 1] + ny * up, pz + nz * up, ax * cs + ay * sn, ay * cs - ax * sn, aw * sn, aw * cs);
         if (size < 1) for (let j = 0; j < 12; j++) instF[k * INST_F + j] *= size;
-        const P = PLANETS[race.track.planet], puddle = kind === 0 ? PUDDLES[P.key] : kind === 5 && P.pool ? PUDDLES.toxic : null;
+        const P = PLANETS[race.track.planet], puddle = kind === 0 ? PUDDLES[P.key] : kind === 5 && P.pool ? PUDDLES[P.pool] : null;
         instF.set(puddle ? [...puddle[1].map(c => c*puddle[2]), puddle[3]] : [1, 1, 1, 0], k * INST_F + 16); instPlain(k); k++;
       }
     }

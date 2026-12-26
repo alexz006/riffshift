@@ -494,12 +494,12 @@ fn A(uv: vec2f) -> vec3f { return textureSampleLevel(a,s,uv,0).rgb; }
 const LEN=15.5, CUT=[5.4,10.2];
 const hex=h=>[16,8,0].map(s=>(((h>>s)&255)/255)**2.2);
 const WORLDS=[
-  {ramp:[0x35201b,0x6b3a28,0x9c6040,0xbf9068,0xd9c0a0],scat:[.115,.066,.036],ext:[.10,.115,.15],H:.0065,cover:.10,cloud:[.80,.62,.46],bump:.17,glow:[0,0,0]},
-  {ramp:[0x04161a,0x17402c,0x4c6a2c,0x8f9a45,0xc6d67a],scat:[.045,.105,.070],ext:[.07,.115,.12],H:.0062,cover:.34,cloud:[.80,.90,.76],bump:.13,glow:[.3,2.4,.25]},
-  {ramp:[0x17132f,0x342a5e,0x5a4f92,0x8d8dc6,0xcbbfdc],scat:[.060,.062,.150],ext:[.08,.08,.15],H:.0085,cover:.22,cloud:[.70,.68,.86],bump:.05,glow:[2,2.2,4],ring:1},
-  {ramp:[0x47211a,0x8d5328,0xbd8740,0xdcb673,0xf1e0b8],scat:[.110,.082,.045],ext:[.10,.115,.14],H:.0066,cover:.06,cloud:[.90,.82,.66],bump:.13,glow:[0,0,0]},
-  {ramp:[0x0b2740,0x235a78,0x6b9fb4,0xadc6d2,0xdbe5ea],scat:[.040,.090,.175],ext:[.045,.095,.18],H:.0062,cover:.24,cloud:[.95,.97,1],bump:.10,glow:[0,0,0]},
-  {ramp:[0x0b080b,0x261a1b,0x4a3230,0x75524a,0xa8877a],scat:[.090,.040,.028],ext:[.10,.10,.12],H:.0070,cover:.14,cloud:[.30,.25,.25],bump:.17,glow:[7,1.15,.10]},
+  {key:'cinder',kind:0,ramp:[0x35201b,0x6b3a28,0x9c6040,0xbf9068,0xd9c0a0],scat:[.115,.066,.036],ext:[.10,.115,.15],H:.0065,cover:.10,cloud:[.80,.62,.46],bump:.17,glow:[0,0,0]},
+  {key:'verdigris',kind:1,ramp:[0x04161a,0x17402c,0x4c6a2c,0x8f9a45,0xc6d67a],scat:[.045,.105,.070],ext:[.07,.115,.12],H:.0062,cover:.34,cloud:[.80,.90,.76],bump:.13,glow:[.3,2.4,.25]},
+  {key:'ashfall',kind:2,ramp:[0x17132f,0x342a5e,0x5a4f92,0x8d8dc6,0xcbbfdc],scat:[.060,.062,.150],ext:[.08,.08,.15],H:.0085,cover:.22,cloud:[.70,.68,.86],bump:.05,glow:[2,2.2,4],ring:1},
+  {key:'ochre',kind:3,ramp:[0x47211a,0x8d5328,0xbd8740,0xdcb673,0xf1e0b8],scat:[.110,.082,.045],ext:[.10,.115,.14],H:.0066,cover:.06,cloud:[.90,.82,.66],bump:.13,glow:[0,0,0]},
+  {key:'brine',kind:4,ramp:[0x0b2740,0x235a78,0x6b9fb4,0xadc6d2,0xdbe5ea],scat:[.040,.090,.175],ext:[.045,.095,.18],H:.0062,cover:.24,cloud:[.95,.97,1],bump:.10,glow:[0,0,0]},
+  {key:'umbra',kind:5,ramp:[0x0b080b,0x261a1b,0x4a3230,0x75524a,0xa8877a],scat:[.090,.040,.028],ext:[.10,.10,.12],H:.0070,cover:.14,cloud:[.30,.25,.25],bump:.17,glow:[7,1.15,.10]},
 ];
 const ease=t=>t*t*(3-2*t), step=(a,b,x)=>ease(clamp((x-a)/(b-a),0,1));
 const add=(a,b)=>a.map((v,i)=>v+b[i]), sub=(a,b)=>a.map((v,i)=>v-b[i]), mul=(a,k)=>a.map(v=>v*k), dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -582,6 +582,7 @@ async function make(canvas,from,to) {
     T={w,h,all,color:tex(w,h,HDR,RT,4),depth:tex(w,h,'depth32float',RT,4),hdr,mips,down:mips.map((_,i)=>bg(pDown,i?mips[i-1]:hdr)),up:mips.slice(1).map(m=>bg(pUp,m)),end:bg(pEnd,hdr,mips[0])};
   }
 
+  const worlds=[from,to].map(i=>WORLDS.find(w=>w.key===PLANETS[i].key));
   let last=0, slow=0, seen=0;
   function draw(t) {
     const now=performance.now(), dt=now-last; last=now;
@@ -596,8 +597,8 @@ async function make(canvas,from,to) {
     const sunP=5.2; let k=0; const put=(...v)=>{data.set(v,k);k+=v.length;};
     put(...r,tx,...up,ty,...f,t,...s.eye,2*ty/T.h,...L,sunP,s.thrust,s.speed,travel(t)/1500,s.expo,...vp,...ship,...sh);
     for (let i=0;i<3;i++) put(...(model.jets[i]||[1e6,0,0,1]));
-    [[from,s.from],[to,s.to]].forEach(([i,c],q)=>{ const w=WORLDS[i], rgb=w.ramp.map(hex); put(...c,s.spin+q);
-      for (const c of rgb) put(...c,1); put(...w.scat,w.H,...w.ext,w.cover,...w.cloud,w.bump,...w.glow,i,...lerp(rgb[2],rgb[3],.4),w.ring||0); });
+    [s.from,s.to].forEach((c,q)=>{ const w=worlds[q], rgb=w.ramp.map(hex); put(...c,s.spin+q);
+      for (const c of rgb) put(...c,1); put(...w.scat,w.H,...w.ext,w.cover,...w.cloud,w.bump,...w.glow,w.kind,...lerp(rgb[2],rgb[3],.4),w.ring||0); });
     Q.writeBuffer(ub,0,data);
     const cutFade=Math.min(...CUT.map(c=>step(0,.16,Math.abs(t-c)))), fade=step(0,.7,t)*(1-step(LEN-.9,LEN-.05,t))*(.15+.85*cutFade);
     Q.writeBuffer(ub2,0,new Float32Array([fade,s.expo,(t*24|0)*.137,0]));

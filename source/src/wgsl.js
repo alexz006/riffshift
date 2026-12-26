@@ -138,7 +138,7 @@ fn desertFront(c: vec3f, uv: vec2f) -> vec3f {
   let dust = mix(vec3f(.34,.14,.046),vec3f(1.05,.64,.29),light);
   return mix(c,dust,density);
 }
-/* Low mist on the panorama where the Drakonix land ends */
+/* Low mist on the panorama where the verdigris land ends */
 fn landMist(c: vec3f, d: vec3f) -> vec3f {
   let l = max(length(d.xy), 1e-4); let h = d.z / l - (10.5 - F.eye.z) / 450.;
   if (h > .03) { return c; }
@@ -1243,7 +1243,38 @@ fn ashCover(p: vec2f,x: f32,s: f32,hw: f32,wear: f32,fine: f32,crossing: f32) ->
 }`;
 
 // ---- road
-const ROAD_WGSL = FRAME_WGSL + LOOSE_WGSL + OCHRE_SAND_WGSL + SNOW_GLINT_WGSL + CINDER_GROUND_WGSL + /*wgsl*/`
+const COPPER_WGSL = /*wgsl*/`
+fn colh(p: vec2f) -> vec2f { return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453) * .76 + .12; }
+struct Plates { alb: vec3f, rough: f32, metal: f32, joint: f32, grain: f32, fine: f32, tilt: vec3f };
+/* riveted bronze plates with patina: the copper road and the underside of its bridges */
+fn platesVerdi(x: f32, s: f32, hw: f32, p: vec2f, plain: f32, px: f32, ps: f32, qx: vec2f, qy: vec2f) -> Plates {
+  let row = floor(x / 2.3 + .5); let u = s / 3.6 + row * .5; let pid = vec2f(floor(u), row);
+  let fu = (fract(u) - .5) * 3.6; let fx = x - row * 2.3;
+  let ed = min(1.8 - abs(fu), 1.15 - abs(fx));
+  let rr = colh(pid + 3.1); let r1 = rr.x; let r2 = rr.y;
+  /* fade fine detail by pixel footprint */
+  let fine = 1. - smoothstep(.05, .22, min(px, ps));
+  let grain = mix(.5, vnoise(p * 11.) * .5 + vnoise(p * 37.) * .5, fine);
+  /* plate seams */
+  let joint = max(lineCover(1.8 - abs(fu), .024, vec2f(0., 1.), qx, qy), lineCover(1.15 - abs(fx), .024, vec2f(1., 0.), qx, qy));
+  let rv = min(length(vec2f(abs(abs(fu) - 1.58), abs(abs(fx) - .93))), min(length(vec2f(abs(abs(fu) - .53), abs(abs(fx) - .93))), length(vec2f(abs(abs(fu) - 1.58), abs(fx)))));
+  let rivet = (1. - smoothstep(.05, .065 + max(px, ps), rv)) * fine;
+  /* patina */
+  let pat = smoothstep(.6, .67, fbm(p * .3 + 11.) + (vnoise(p * 2.7) - .5) * .11 + (vnoise(p * 8.) - .5) * .07 + (1. - smoothstep(0., .45, ed)) * .26 + (r2 - .5) * .2);
+  let wear = exp(-pow((abs(x) - hw * .34) / (hw * .2), 2.)) * (.45 + .55 * fbm(vec2f(x * .6, s * .04)));
+  let pa = clamp(pat * (1. - wear * .85), 0., 1.) * (1. - plain * .6);
+  var alb = mix(vec3f(.085, .05, .032), vec3f(.23, .135, .07), r1) * (.72 + .56 * grain);
+  alb = mix(alb, vec3f(.40, .225, .105), wear * .45);
+  alb = mix(alb, mix(vec3f(.05, .17, .14), vec3f(.16, .34, .27), vnoise(p * 2.6 + 3.)) * (.78 + .44 * grain), pa * .9);
+  var rough = mix(mix(.55, .7, r2) - wear * .1, .92, pa); var metal = .3 * (1. - pa);
+  alb *= 1. - .78 * joint; alb = mix(alb, vec3f(.34, .19, .09) * (.8 + .4 * grain), rivet * (1. - joint) * (1. - pa * .5));
+  /* green streaks off seams */
+  alb = mix(alb, vec3f(.16, .36, .28), smoothstep(.55, .9, vnoise(vec2f(x * 7., s * .35))) * (1. - smoothstep(.0, .6, 1.8 - abs(fu) + step(0., -fu) * 9.)) * .35 * (1. - wear));
+  let tilt = vec3f(r1 - .5, r2 - .5, 0.) * .05 * fine + vec3f(fu / 1.8, fx / 1.15, 0.) * .03 * fine * (1. - smoothstep(.0, .35, ed)) + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * (.05 + .12 * pa) * fine;
+  return Plates(alb, rough, metal, joint, grain, fine, tilt);
+}
+`;
+const ROAD_WGSL = FRAME_WGSL + COPPER_WGSL + LOOSE_WGSL + OCHRE_SAND_WGSL + SNOW_GLINT_WGSL + CINDER_GROUND_WGSL + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f };
 /* uvk: across -1..1, m from start, curvature. wm: half width, 1 at crossings */
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f) -> VO { return VO(F.vp * vec4f(p, 1.), p, n, uvk, wm); }
@@ -1266,7 +1297,6 @@ fn studCover(q: vec2f, dx: vec2f, dy: vec2f) -> vec2f {
 /* direction from the last nearest seam or crack found */
 var<private> seamDir: vec2f;
 /* Voronoi basalt columns. x: edge distance, yz: cell id */
-fn colh(p: vec2f) -> vec2f { return fract(sin(vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)))) * 43758.5453) * .76 + .12; }
 fn cols(p: vec2f) -> vec3f {
   let ip = floor(p); let fp = fract(p);
   var md = 8.; var mr = vec2f(0.); var mg = vec2f(0.);
@@ -1467,29 +1497,10 @@ fn roadVerdi(i: VO) -> vec4f {
   var n = normalize(i.n); let v = normalize(F.eye.xyz - i.wp); let dist = distance(F.eye.xyz, i.wp);
   let hw = i.wm.x; let x = i.uvk.x * hw; let s = i.uvk.y; let len = F.trk.x;
   let px = max(fwidth(x), .002); let ps = max(fwidth(s), .002); let pm = max(px, ps); let p = i.wp.xy;
-  let row = floor(x / 2.3 + .5); let u = s / 3.6 + row * .5; let pid = vec2f(floor(u), row);
-  let fu = (fract(u) - .5) * 3.6; let fx = x - row * 2.3;
-  let ed = min(1.8 - abs(fu), 1.15 - abs(fx));
-  let rr = colh(pid + 3.1); let r1 = rr.x; let r2 = rr.y;
-  /* fade fine detail by pixel footprint */
-  let fine = 1. - smoothstep(.05, .22, min(px, ps));
-  let grain = mix(.5, vnoise(p * 11.) * .5 + vnoise(p * 37.) * .5, fine);
-  /* plate seams */
+  let row = floor(x / 2.3 + .5); let pid = vec2f(floor(s / 3.6 + row * .5), row);
   let qx = dpdx(vec2f(x, s)); let qy = dpdy(vec2f(x, s));
-  let joint = max(lineCover(1.8 - abs(fu), .024, vec2f(0., 1.), qx, qy), lineCover(1.15 - abs(fx), .024, vec2f(1., 0.), qx, qy));
-  let rv = min(length(vec2f(abs(abs(fu) - 1.58), abs(abs(fx) - .93))), min(length(vec2f(abs(abs(fu) - .53), abs(abs(fx) - .93))), length(vec2f(abs(abs(fu) - 1.58), abs(fx)))));
-  let rivet = (1. - smoothstep(.05, .065 + pm, rv)) * fine;
-  /* patina */
-  let pat = smoothstep(.6, .67, fbm(p * .3 + 11.) + (vnoise(p * 2.7) - .5) * .11 + (vnoise(p * 8.) - .5) * .07 + (1. - smoothstep(0., .45, ed)) * .26 + (r2 - .5) * .2);
-  let wear = exp(-pow((abs(x) - hw * .34) / (hw * .2), 2.)) * (.45 + .55 * fbm(vec2f(x * .6, s * .04)));
-  let pa = clamp(pat * (1. - wear * .85), 0., 1.) * (1. - i.wm.y * .6);
-  var alb = mix(vec3f(.085, .05, .032), vec3f(.23, .135, .07), r1) * (.72 + .56 * grain);
-  alb = mix(alb, vec3f(.40, .225, .105), wear * .45);
-  alb = mix(alb, mix(vec3f(.05, .17, .14), vec3f(.16, .34, .27), vnoise(p * 2.6 + 3.)) * (.78 + .44 * grain), pa * .9);
-  var rough = mix(mix(.55, .7, r2) - wear * .1, .92, pa); var metal = .3 * (1. - pa);
-  alb *= 1. - .78 * joint; alb = mix(alb, vec3f(.34, .19, .09) * (.8 + .4 * grain), rivet * (1. - joint) * (1. - pa * .5));
-  /* green streaks off seams */
-  alb = mix(alb, vec3f(.16, .36, .28), smoothstep(.55, .9, vnoise(vec2f(x * 7., s * .35))) * (1. - smoothstep(.0, .6, 1.8 - abs(fu) + step(0., -fu) * 9.)) * .35 * (1. - wear));
+  let pl = platesVerdi(x, s, hw, p, i.wm.y, px, ps, qx, qy);
+  var alb = pl.alb; var rough = pl.rough; var metal = pl.metal; let joint = pl.joint; let grain = pl.grain;
   /* patina heaps by barriers */
   let heap = greenHeap(p,x,s,hw) * (1. - i.wm.y);
 
@@ -1529,9 +1540,8 @@ fn roadVerdi(i: VO) -> vec4f {
   /* jump ramp */
   alb = mix(alb, vec3f(.52, .28, .12) * (.85 + .3 * grain), ramp * .85 * (1. - joint * .5)); rough = mix(rough, .26, ramp * .8); metal = mix(metal, .7, ramp * .8);
   glow = glow * (1. - ramp * .7) + max(arrow * 1.2, lip * 2.);
-  let near = fine;
   /* plate tilt and dish, patina bumps */
-  n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .05 * near + vec3f(fu / 1.8, fx / 1.15, 0.) * .03 * near * (1. - smoothstep(.0, .35, ed)) + vec3f(vnoise(p * 14.) - .5, vnoise(p * 14. + 13.) - .5, 0.) * (.05 + .12 * pa) * near);
+  n = normalize(n + pl.tilt);
   let sh = groundShadow(i.wp, n);
   var c = lit(alb, n, v, rough, metal, sh, 1.) + vec3f(.2, 1., .62) * glow * (.88 + .12 * sin(F.eye.w * 1.3 + s * .2)) + vec3f(1., .75, .45) * lit1 * .12;
   return vec4f(haze(c, i.wp), 1.);
@@ -1808,7 +1818,7 @@ fn stripe(d: f32, halfWidth: f32, pixel: f32) -> f32 {
 }`;
 
 // ---- walls
-const WALL_WGSL = FRAME_WGSL + OCHRE_SAND_WGSL + SNOW_GLINT_WGSL + ROCK_PHOTO_WGSL + /*wgsl*/`
+const WALL_WGSL = FRAME_WGSL + COPPER_WGSL + OCHRE_SAND_WGSL + SNOW_GLINT_WGSL + ROCK_PHOTO_WGSL + /*wgsl*/`
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f };
 /* uvk: height, m from start, curvature (> 0 outside). wm: x face kind (1 outer), y 1 on a lamp */
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uvk: vec3f, @location(3) wm: vec2f) -> VO { return VO(F.vp * vec4f(p, 1.), p, n, uvk, wm); }
@@ -1982,10 +1992,19 @@ fn wallBrine(i: VO) -> vec4f {
   return vec4f(haze(c, i.wp), 1.);
 }
 /* style 3 wall: bronze plates and pipes, patina, lenses */
+/* underside of the copper bridges: the road's plates in the shade */
+fn soffitVerdi(i: VO, px: vec2f, qx: vec2f, qy: vec2f) -> vec4f {
+  let pl = platesVerdi(i.uvk.x, i.uvk.y, 12.7, i.wp.xy, 0., px.x, px.y, qx, qy);
+  let n = normalize(normalize(i.n) + pl.tilt);
+  let c = lit(pl.alb, n, normalize(F.eye.xyz - i.wp), pl.rough, pl.metal, shadow(i.wp, n), 1.) + pl.alb * vec3f(.24, .37, .46);
+  return vec4f(haze(c, i.wp), 1.);
+}
 fn wallVerdi(i: VO) -> vec4f {
+  let suv = max(fwidth(i.uvk.xy), vec2f(.002)); let sx = dpdx(i.uvk.xy); let sy = dpdy(i.uvk.xy);
   let s = i.uvk.y; let h = i.uvk.x; let tm = F.eye.w;
   let fw = max(length(fwidth(i.wp)), .002); /* before any branch */
   let wx = dpdx(i.wp); let wy = dpdy(i.wp); let photo = F.detail.w > .5;
+  if (i.uvk.z < -.5) { return soffitVerdi(i, suv, sx, sy); }
   if (i.wm.y > .5) {
     /* lamp: green lens, or gold chasing bead on bends */
     let run = .25 + .75 * step(.62, fract(s / 9. - tm * 1.6));
@@ -2023,12 +2042,11 @@ fn wallVerdi(i: VO) -> vec4f {
   let bend = smoothstep(.006, .012, i.uvk.z);
   let chase = .25 + .75 * step(.62, fract(floor(s / 1.2) * 1.2 / 9. - tm * 1.6));
   let glowc = mix(vec3f(.2, 1., .62) * .3, vec3f(1., .72, .25) * 2.4 * chase, bend) * lens * (1. - .5 * smoothstep(0., .11, pd));
-  let und = step(i.n.z, -.9) * flt; alb *= mix(1., .3, und);
   let k0 = n3(w * 3.1);
   n = normalize(n + vec3f(r1 - .5, r2 - .5, 0.) * .06 * flt * fine + vec3f(n3(w * 3.1 + vec3f(.31, 0., 0.)) - k0, n3(w * 3.1 + vec3f(0., .31, 0.)) - k0, n3(w * 3.1 + vec3f(0., 0., .31)) - k0) * .9 * sc * fine);
   let sh = shadow(i.wp, n);
-  let rough = mix(mix(mix(.4, .58, r2), .9, pat), 1., und);
-  var c = lit(alb, n, v, rough, .5 * (1. - pat) * (1. - und), sh, mix(.6, 1., max(smoothstep(0., .6, h), sc * .5)) * mix(1., .3, und)) + glowc;
+  let rough = mix(mix(.4, .58, r2), .9, pat);
+  var c = lit(alb, n, v, rough, .5 * (1. - pat), sh, mix(.6, 1., max(smoothstep(0., .6, h), sc * .5))) + glowc;
   return vec4f(haze(c, i.wp), 1.);
 }
 /* style 4 wall: pumice with pores, ash on top, glass necks, lit pores on bends */

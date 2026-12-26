@@ -2925,10 +2925,10 @@ function lampMesh5() {
   }
   return m;
 }
-const FOGMIRE_WALL_DROP = (TRACK_WALL - .12) * (1 - wallScale(4));
+const ASHFALL_WALL_DROP = (TRACK_WALL - .12) * (1 - wallScale(4));
 const GATE4_TIP = [6.9, 6.1, 7.3, 6.45, 7.05]; // heights of the five lit spike ends
 function gateMesh4(hw) {
-  const m = mNew(), Y = hw + 0.62, T = TRACK_WALL - FOGMIRE_WALL_DROP, bo = [0.9, 0.3, 0.3], M = 16, rn = (a) => { const r = sin(a * 12.9898) * 43758.5453; return r - floor(r); };
+  const m = mNew(), Y = hw + 0.62, T = TRACK_WALL - ASHFALL_WALL_DROP, bo = [0.9, 0.3, 0.3], M = 16, rn = (a) => { const r = sin(a * 12.9898) * 43758.5453; return r - floor(r); };
   const lump = (x, y, z) => sin(x * 2.3 + y * 1.1 + 0.7) * sin(y * 1.9 + z * 2.7 + 2.1) * 0.6 + sin(x * 5.1 + z * 4.3) * sin(y * 4.7 + z * 1.3 + 1.0) * 0.4;
   // smooth lumpy tube through [x, y, z, r] points
   const tube = (P, seg, wob = 0.12, sw = 1, vf = null) => { const R = []; for (let k = 0; k < P.length; k++) { const a = P[max(k - 1, 0)], b = P[min(k + 1, P.length - 1)]; let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2]; const l = hypot(tx, ty, tz) || 1; tx /= l; ty /= l; tz /= l;
@@ -3187,7 +3187,7 @@ function wallMesh(tr, depth, style = 0, ground = null) {
   // Shorten the inner wall and translate its entire rounded cap intact.
   if (style === 4) {
     prof[1][1] *= wallScale(4);
-    for (let p = 2; p <= 11; p++) prof[p][1] -= FOGMIRE_WALL_DROP;
+    for (let p = 2; p <= 11; p++) prof[p][1] -= ASHFALL_WALL_DROP;
   }
   // style 4: the roll swells and thins along the lap
   const pxf = (p, k, side) => style === 4 && p > 4 && p < 10 ? prof[p][0] * (0.9 + 0.25 * (0.5 + 0.5 * sin(k * 0.83 + side * 2.1) * sin(k * 0.31 + 1.3))) : prof[p][0];
@@ -3336,7 +3336,12 @@ function wallMesh(tr, depth, style = 0, ground = null) {
   const H = 0.55, low = (o, k, sg, dz) => [q[o] - tr.my[k] * sg * EX, q[o + 1] + tr.mx[k] * sg * EX, q[o + 2] - dz, H], top = (o) => [q[o], q[o + 1], q[o + 2], H];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, o = i * 12, s = tr.sd[i];
-    if (tr.deck[i] && tr.deck[j] && !(tr.gap[i] & 4)) face(low(o, i, 1, depth), low(o + 3, i, -1, depth), low(o + 6, j, -1, depth), low(o + 9, j, 1, depth), 0, 0, -1, s);
+    if (tr.deck[i] && tr.deck[j] && !(tr.gap[i] & 4)) {
+      const start = v.length;
+      face(low(o, i, 1, depth), low(o + 3, i, -1, depth), low(o + 6, j, -1, depth), low(o + 9, j, 1, depth), 0, 0, -1, s);
+      // Copper decks: metres across and along the road, -1 marks the underside.
+      if (style === 3) [[-tr.w[i], 0], [tr.w[i], 0], [tr.w[j], tr.dl[i]], [-tr.w[j], tr.dl[i]]].forEach(([across, along], c) => { const a = start + c * NF; v[a + 6] = across; v[a + 7] = s + along; v[a + 8] = -1; });
+    }
     // Where a broken deck drops to a lower road, close the riser at the lip
     // and continue the lower slab to the first regular tile.
     if (tr.under[i]) {
@@ -3389,7 +3394,7 @@ function wallMesh(tr, depth, style = 0, ground = null) {
   const lamps = [], piers1 = [], vents = []; let fume = null;
   if (style) {
     // slab floor between the barriers' outer feet, skipping holes
-    for (let i = 0; i < n; i++) { if (tr.gap[i] & 4) continue; const j = (i + 1) % n, e = prof[P - 1][0];
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n, e = prof[P - 1][0]; if (tr.gap[i] & 4 || style === 3 && tr.deck[i] && tr.deck[j]) continue;
       const at = (k, side) => { const o = k * 12 + (side ? 3 : 0), sg = side ? -1 : 1; return [q[o] - tr.my[k] * sg * e, q[o + 1] + tr.mx[k] * sg * e, q[o + 2] - depth, -depth]; };
       face(at(i, 0), at(j, 0), at(j, 1), at(i, 1), 0, 0, -1, tr.sd[i]); }
     const fr = (x) => x - Math.floor(x), circ = (a, b) => { const d = abs(a - b) % n; return min(d, n - d); };
@@ -3482,7 +3487,7 @@ function wallMesh(tr, depth, style = 0, ground = null) {
       const P = (w, X, Z, r) => [w.x + w.ox * X, w.y + w.oy * X, w.z + Z, r, Z, w.s];
       if (style === 4) {
         // style 4: bone ribs from under the roll to a knuckle, then round under the body
-        const tile = tr.len / n, per = max(1, round(tile / (FX_CAPS > 1 ? 0.8 : 1.6))), zt = TRACK_WALL - FOGMIRE_WALL_DROP - 0.4, zb = -1.3;
+        const tile = tr.len / n, per = max(1, round(tile / (FX_CAPS > 1 ? 0.8 : 1.6))), zt = TRACK_WALL - ASHFALL_WALL_DROP - 0.4, zb = -1.3;
         for (let side = 0; side < 2; side++) for (let i = 0; i < n; i++) { if (!has(i, side)) continue;
           for (let c = 0; c < per; c++) { const w = at(i, (c + 0.5) / per, side), Q = (X, Z, r) => [w.x + w.ox * X, w.y + w.oy * X, w.z + Z, r, 60, w.s];
             pipe([Q(1.0, zt + 0.06, 0.23), Q(0.98, zt - 0.2, 0.15), Q(0.97, zt - 0.6, 0.105), Q(0.97, zb + 0.45, 0.105), Q(0.98, zb + 0.15, 0.14), Q(0.99, zb, 0.18), Q(0.99, zb - 0.08, 0.1), Q(1.0, zb - 0.2, 0.17), Q(0.97, -depth + 0.2, 0.12), Q(0.8, -depth - 0.1, 0.1), Q(0.4, -depth - 0.05, 0.04)], FX_CAPS > 1 ? 6 : 5, [tr.dx[i], tr.dy[i], 0]); } }
@@ -3713,16 +3718,27 @@ function groundSink(tr) { trackGround(tr, 0, 0); /* sets the land extent */ retu
 // footprint outside the road, including elevated decks and jump corridors.
 // Match the simulation at the verge, then blend into the planet's ridges.
 function plateauLand(tr, N, cell, marsh) {
-  const H = new Float32Array((N+1)**2), clear = new Float32Array(H.length).fill(100);
+  const H = new Float32Array((N+1)**2), clear = new Float32Array(H.length).fill(100), cap = new Float32Array(H.length).fill(1e9);
+  const below = new Set(tr.cross.filter((c) => c.kind === 1).flatMap((c) => Array.from({length: 33}, (_, i) => ((c.a === c.up ? c.b : c.a)+i-16+tr.n)%tr.n)));
   const x0 = tr.gx - tr.gspan/2, y0 = tr.gy - tr.gspan/2;
+  const slab = groundSink(tr)+1.7;
   for (let k = 0; k < tr.n; k++) {
     const x = tr.px[k], y = tr.py[k], radius = tr.w[k] + tr.dl[k] + 60;
+    const b = (k+1)%tr.n, bridge = tr.deck[k] && tr.deck[b], low = !bridge && below.has(k);
     const endX = floor((x+radius-x0)/cell), endY = floor((y+radius-y0)/cell);
     for (let j = ceil((y-radius-y0)/cell); j <= endY; j++) {
       const dy = y0+j*cell-y;
       for (let i = ceil((x-radius-x0)/cell); i <= endX; i++) {
         const dx = x0+i*cell-x, a = j*(N+1)+i;
-        clear[a] = min(clear[a], sqrt(dx*dx+dy*dy)-tr.w[k]);
+        const d = sqrt(dx*dx+dy*dy)-tr.w[k];
+        clear[a] = min(clear[a], d);
+        if ((bridge || low) && d < 26) {
+          // Land stays below the bridge slab and rises evenly from the road under it.
+          const u = x+dx, v = y+dy, t = trackCoord(tr,k,u,v), side = clamp(trackSide(tr,k,u,v),-tr.w[k]-1,tr.w[k]+1);
+          const past = bridge ? max((x-u)*tr.mx[k]+(y-v)*tr.my[k],(u-tr.px[b])*tr.mx[b]+(v-tr.py[b])*tr.my[b])-.65*cell : 0;
+          const out = hypot(u-mix(x,tr.px[b],t),v-mix(y,tr.py[b],t))-tr.w[k];
+          cap[a] = min(cap[a], mix(tr.pz[k],tr.pz[b],t)-side*sin(mix(tr.bank[k],tr.bank[b],t))-(bridge ? slab : .4)-cell*.12+.65*max(0,out-cell*1.42-1,past));
+        }
       }
     }
   }
@@ -3742,11 +3758,12 @@ function plateauLand(tr, N, cell, marsh) {
       const z = H[a]+shelf+1.6*(fold-.55);
       H[a] = mix(H[a],max(-4.5,z),sstep(5,24,d)*(1-rim));
     }
+    H[a] = min(H[a],cap[a]);
   }
   return { H, clear };
 }
 
-// Drakonix: hollow oxidised stacks and fluted cups. Keep the same groups
+// Verdigris: hollow oxidised stacks and fluted cups. Keep the same groups
 // across detail levels and vary only the tessellation of the rings.
 // A torn copper pipe: joint collars, a ragged split rim and rusted holes through both faces.
 function copperPipe(verts, ids, roll, x, y, z, r, h, lean) {
@@ -4246,9 +4263,9 @@ function lakeMist(v, clear, N, cell, molten) {
   }
   return ids.length ? {vb:vbuf(new Float32Array(verts)),ib:vbuf(new Uint32Array(ids),BU.INDEX),n:ids.length} : null;
 }
-// Fogmire keeps the road cut, bridge clearance and jump channels of the
+// Ashfall keeps the road cut, bridge clearance and jump channels of the
 // basin grid. Beyond the shoulders, folded ridges descend into mist.
-function fogmireLand(tr) {
+function ashfallLand(tr) {
   const land = mojaveLand(tr), {H, clear} = land;
   const N = BASIN_N, cell = tr.gspan/N;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
@@ -4265,7 +4282,7 @@ function fogmireLand(tr) {
 }
 
 // Walls of jointed ribs under a sagging hide roof, and low domes.
-function fogmireRibs(tr, v, clear, N, cell) {
+function ashfallRibs(tr, v, clear, N, cell) {
   const verts = [], ids = [], domes = [], hollows = [], step = ceil(20/cell);
   // rows of points going up a closed surface, counterclockwise from above
   const skin = (sides, rows, at) => {
@@ -4483,10 +4500,10 @@ function groundMesh(tr, basin = false) {
   const sink = groundSink(tr), span = tr.gspan, cx = tr.gx, cy = tr.gy, N = basin ? BASIN_N : TERR_N, cell = span / N;
   const cinder = basin && PLANETS[tr.planet].key === 'cinder';
   const marsh = basin && PLANETS[tr.planet].key === 'verdigris';
-  const fogmire = basin && PLANETS[tr.planet].key === 'ashfall';
+  const ashfall = basin && PLANETS[tr.planet].key === 'ashfall';
   const lava = basin && PLANETS[tr.planet].lava;
   const { H, clear, molten } = cinder || marsh ? plateauLand(tr, N, cell, marsh)
-    : fogmire ? fogmireLand(tr) : lava ? infernoxLand(tr)
+    : ashfall ? ashfallLand(tr) : lava ? infernoxLand(tr)
     : basin ? mojaveOnce(tr) : { H: new Float32Array((N + 1) ** 2) };
   if (!basin) for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = trackGround(tr, cx + (i / N - 0.5) * span, cy + (j / N - 0.5) * span, sink);
   const v = new Float32Array((N + 1) * (N + 1) * 6), ix = new Uint32Array(N * N * 6);
@@ -4515,7 +4532,7 @@ function groundMesh(tr, basin = false) {
     }
   }
   if (basin) {
-    const { verts, ids } = (fogmire ? fogmireRibs : marsh ? verdigrisStacks : cinder ? cinderStone : lava ? basinStone : PLANETS[tr.planet].key === 'brine' ? iceStone : mojaveStone)(tr, v, clear, N, cell);
+    const { verts, ids } = (ashfall ? ashfallRibs : marsh ? verdigrisStacks : cinder ? cinderStone : lava ? basinStone : PLANETS[tr.planet].key === 'brine' ? iceStone : mojaveStone)(tr, v, clear, N, cell);
     if (lava) {
       vergeRocks(v,clear,N,cell,verts,ids,true);
       lavaBanks(v,H,molten,N,cell);

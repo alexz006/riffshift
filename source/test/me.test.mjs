@@ -33,10 +33,10 @@ async function socket(cookie, nick = 'Rider', token) {
   await until(() => ws.readyState === 1, 'open'); c.send({ t: 'hello', v: NET_V, nick, token }); return c;
 }
 const enter = async (cookie, nick, token) => { const c = await socket(cookie, nick, token); await c.wait('hi'); return c; };
-const load = async (c) => { const m = await c.wait('load'); c.send({ t: 'loaded', try: m.try, track: track.hash, sim: S.SIM_HASH }); c.start = await c.wait('start'); };
+const load = async (c) => { const m = await c.wait('load'); c.track = S.trackMake(m.seed, m.planet, 1, { len: m.len, wid: m.wid }); c.send({ t: 'loaded', try: m.try, track: c.track.hash, sim: S.SIM_HASH }); c.start = await c.wait('start'); };
 // the own pilot drives from the snapshots
 const drive = (c) => {
-  const race = S.raceMake({ track, cars: c.start.types.length, laps: c.start.laps, level: c.start.level, seed: c.start.race, desc: c.start.types.map(S.netDesc), bots: c.start.bots, grid: c.start.grid, money: false }), keys = [0, 0]; let seq = 0;
+  const race = S.raceMake({ track: c.track, cars: c.start.types.length, laps: c.start.laps, level: c.start.level, seed: c.start.race, desc: c.start.types.map(S.netDesc), bots: c.start.bots, grid: c.start.grid, money: false }), keys = [0, 0]; let seq = 0;
   c.bin = (u) => {
     if (u[0] !== MSG_SNAP || c.stop) return; const q = new Uint32Array(S.raceQSize(race)); if (!S.deltaUnpack(u, 13 + race.n * 3, null, q) || !S.raceLoadQ(race, q)) return;
     S.botKeys(race, c.start.slot, keys); const k = keys[0] & ~S.IN_RESET, a = S.inputPack(seq + 1, [k, k, k], [keys[1], keys[1], keys[1]], 3), o = new Uint8Array(5 + a.length); o[0] = c.start.run; o.set(a, 5); seq += 3; if (c.ws.readyState === 1) c.ws.send(o);

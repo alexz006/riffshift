@@ -40,10 +40,10 @@ const IT_OIL = 0, IT_MINE = 1, IT_FIX = 2, IT_AMMO = 3, IT_BOOST = 4, IT_PAD = 5
 const PLANETS = [
   { name: 'KhemVII', key: 'cinder', salt: 0, chasm: 1, road: 1, skies: ['cinder', 'cinder2'], col: ['#ff9a4a', '#7a2410'], oil: [0, 0, 0], heap: [0.80, 0.62, 0.38],
     sun: [9.2, 6.2, 3.9], hor: [1.05, 0.60, 0.33], zen: [0.07, 0.16, 0.40], soil: [1, 0.76, 0.6] },
-  { name: 'Drakonix', key: 'verdigris', salt: 2, road: 3, skies: ['verdigris', 'verdigris2'], col: ['#9be08a', '#1f5a3a'], oil: [0, 0, 0], pool: [0.03, 0.42, 0.06] /* slowing patch drawn as a pool */, heap: [0.80, 0.62, 0.38],
-    sun: [6.4, 7.6, 5.0], hor: [0.55, 0.80, 0.52], zen: [0.04, 0.20, 0.22], soil: [0.62, 1.05, 0.62] },
-  { name: 'Fogmire', key: 'ashfall', salt: 3, road: 4, skies: ['ashfall', 'ashfall2'], night: 1, col: ['#5b6fd6', '#1b1238'], oil: [0.6, 0.16, 0.01], heap: [0.5, 0.48, 0.5],
+  { name: 'Drakonix', key: 'ashfall', salt: 2, road: 4, skies: ['ashfall', 'ashfall2'], night: 1, col: ['#5b6fd6', '#1b1238'], oil: [0.6, 0.16, 0.01], pool: 'ashfall', heap: [0.5, 0.48, 0.5],
     sun: [2.9, 3.3, 4.8], hor: [0.07, 0.065, 0.14], zen: [0.012, 0.012, 0.035], soil: [0.55, 0.50, 0.55] },
+  { name: 'Fogmire', key: 'verdigris', salt: 3, road: 3, skies: ['verdigris', 'verdigris2'], col: ['#9be08a', '#1f5a3a'], oil: [0, 0, 0], pool: 'toxic' /* slowing patch drawn as a pool */, heap: [0.80, 0.62, 0.38],
+    sun: [6.4, 7.6, 5.0], hor: [0.55, 0.80, 0.52], zen: [0.04, 0.20, 0.22], soil: [0.62, 1.05, 0.62] },
   { name: 'NeoMojara', key: 'ochre', salt: 5, road: 5, skies: ['mojave', 'mojave2'], dust: 0.0035, col: ['#f0c060', '#7a4a12'], oil: [0, 0, 0], heap: [0.86, 0.66, 0.36],
     sun: [9.0, 7.4, 4.6], hor: [0.95, 0.72, 0.42], zen: [0.10, 0.22, 0.42], soil: [1.05, 0.82, 0.5] },
   { name: 'NHX', key: 'brine', salt: 1, road: 2, skies: ['brine', 'brine2'], col: ['#6fe0d0', '#0f4a58'], ice: 1, oil: [0, 0, 0], heap: [0.93, 0.96, 1],
@@ -65,7 +65,7 @@ const JUMP_LIP = [HUMP_UP, HUMP_UP, DROP_UP, GAP_UP, BRK_UP, 6];
 // Full rules for Division A, single and network races. Division B omits the planet's intro.
 const STAGES = [
   { note: 'Gentle hills, jumps and sand drifts', noteB: 'Gentle hills and wide roads', intro: 'slow', fig: [0], more: 0, wind: 0.6, rmin: 26, rvar: 55, len: [1200, 2200], hill: 1, jumps: [0], hole: 2, narrow: 0, wmin: 8, isl: 0, cross: 0, oil: 0, slow: 3, mines: 0, bonus: 3, pads: 0, back: 0 },
-  { note: 'Toxic green spills and boost arrows', noteB: 'Toxic green spills and narrow stretches', intro: 'pads', fig: [1, 0], more: 0, wind: 0.4, rmin: 24, rvar: 30, len: [1400, 2700], hill: 1.4, jumps: [0, 2], hole: 2, narrow: 2, wmin: 6.2, isl: 0, cross: 0, oil: 0, slow: 3, mines: 0, bonus: 4, pads: 1, back: 0 },
+  { note: 'Toxic purple spills and boost arrows', noteB: 'Toxic purple spills and narrow stretches', intro: 'pads', fig: [1, 0], more: 0, wind: 0.4, rmin: 24, rvar: 30, len: [1400, 2700], hill: 1.4, jumps: [0, 2], hole: 2, narrow: 2, wmin: 6.2, isl: 0, cross: 0, oil: 0, slow: 3, mines: 0, bonus: 4, pads: 1, back: 0 },
   { note: 'Slippery puddles, jumps and minefields', noteB: 'Swamp roads, slippery puddles and jumps', intro: 'mines', fig: [2, 1, 5], more: 0, wind: 0.5, rmin: 23, rvar: 40, len: [1400, 2600], hill: 1.6, jumps: [3, 4, 1], hole: 4, narrow: 2, wmin: 6, isl: 0, cross: 1, oil: 4, slow: 0, mines: 2, bonus: 4, pads: 1, back: 0 },
   { note: 'Desert forks, canyon jumps and reverse arrows', noteB: 'Desert forks and jumps over deep canyons', intro: 'back', fig: [3, 2, 5], more: 1, wind: 0.5, rmin: 22, rvar: 34, len: [1400, 2600], hill: 1.8, jumps: [3, 0, 2], hole: 6, narrow: 3, wmin: 5.8, isl: 1, cross: 2, oil: 5, slow: 0, mines: 4, bonus: 5, pads: 2, back: 1 },
   { note: 'Icy hills, snowdrifts and long jumps', noteB: 'Icy hills and long jumps', intro: 'slow', fig: [4, 3, 5], more: 1, wind: 0.45, rmin: 20, rvar: 26, len: [1700, 2900], hill: 2.1, jumps: [3, 4, 2, 0], hole: 7, narrow: 4, wmin: 5.4, isl: 0, cross: 3, oil: 7, slow: 3, mines: 6, bonus: 6, pads: 3, back: 1 },
