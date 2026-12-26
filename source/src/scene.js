@@ -293,6 +293,10 @@ const pBar = await (() => { const m = mod(BAR_WGSL, 'bars');
   return RP({ label: 'bars', layout: device.createPipelineLayout({ bindGroupLayouts: [] }), vertex: { module: m, entryPoint: 'vs', buffers: [{ arrayStride: 40, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }, { shaderLocation: 2, offset: 32, format: 'float32x2' }] }] },
     fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }] },
     primitive: { topology: 'triangle-strip', cullMode: 'none' }, depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less' }, multisample: { count: MSAA } }); })();
+const pSign = await (() => { const m = mod(SIGN_WGSL.replace('DEPTH_T', MSAA > 1 ? 'texture_depth_multisampled_2d' : 'texture_depth_2d').replaceAll('SAMPLES', MSAA), 'arrow signs');
+  return RP({ label: 'arrow signs', layout: device.createPipelineLayout({ bindGroupLayouts: [frameBGL, smokeBGL] }), vertex: { module: m, entryPoint: 'vs', buffers: [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }] }] },
+    fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] }, primitive: { topology: 'triangle-list' } }); })();
+const signData = new Float32Array(8 * 4), signBuffer = device.createBuffer({ size: signData.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const barData = new Float32Array(8 * 10), barBuffer = device.createBuffer({ size: barData.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const gAsh = FX_ASH ? ashMesh(FX_ASH * 8) : null, gAshC = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: FX_ASH * 6 }, gAshH = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: (FX_ASH >> 1) * 6 }, gAshF = gAsh && { vb: gAsh.vb, ib: gAsh.ib, n: round(FX_ASH * 1.5) * 6 }; // wind-borne particles: gAsh all (snow), gAshC first FX_ASH, gAshH half (motes)
 let gSmoke = null, gRoad = null, gWall = null, gGround = null, sceneTr = null;
@@ -616,6 +620,21 @@ function treadDistances(race, cars) {
   }
   return state.metres;
 }
+// Fills signData with the signs over the road arrows, far ones first.
+function arrowSigns(tr, race, cars, cam) {
+  const T = tr.items, list = [], q = me * CAR_N;
+  for (let a = 0; a < T.length; a += ITEM_N) {
+    if ((T[a] !== IT_PAD && T[a] !== IT_BACK) || race.items?.[a / ITEM_N] > 0) continue;
+    const [x, y, z] = [0, 1, 2].map((i) => T[a + IT_X + i] + T[a + IT_NX + i] * 2.7), k = T[a + IT_TILE], dx = x - cam.ex, dy = y - cam.ey, far = hypot(dx, dy);
+    const ahead = clamp(((tr.dx[k] * dx + tr.dy[k] * dy) / (far || 1) + .1) * 3, 0, 1);
+    const near = clamp((tr.dx[k] * (x - cars[q + C_PX]) + tr.dy[k] * (y - cars[q + C_PY]) - race.desc[me].hx) / 10, 0, 1);
+    const see = ahead * near * near * (3 - 2 * near);
+    if (see > 0 && far < 115) list.push([far, x, y, z, T[a] === IT_BACK ? -see : see]);
+  }
+  list.sort((a, b) => b[0] - a[0]);
+  const shown = list.slice(-8); shown.forEach((v, i) => signData.set(v.slice(1), i * 4));
+  return shown.length;
+}
 function sceneDraw(cam, race, cars, lamps, time, showBars) {
   sceneSize();
   const tr = sceneTr, n = race.n;
@@ -927,8 +946,10 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
   }
   {
     const hdrV = tHDR.createView();
+    const signs = cam.shotsOnly ? 0 : arrowSigns(tr, race, cars, cam);
+    if (signs) device.queue.writeBuffer(signBuffer, 0, signData, 0, signs * 4);
     const p = e.beginRenderPass({ colorAttachments: [tMS ? { view: tMS.createView(), resolveTarget: hdrV, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] } : { view: hdrV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
-      depthStencilAttachment: { view: tDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: gSmoke || gGround?.mist || gAsh || plumeCount || sprayCount ? 'store' : 'discard' } });
+      depthStencilAttachment: { view: tDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: gSmoke || gGround?.mist || gAsh || plumeCount || sprayCount || signs ? 'store' : 'discard' } });
     p.setBindGroup(0, frameBG);
     // small near things first, then large surfaces, then sky
     p.setPipeline(pMesh); drawMeshes(p, true);
@@ -959,7 +980,7 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
     }
     p.end();
     { const sm = gSmoke && QS.get('smoke') !== '0', ash = gAsh && roadStyle(sceneTr.planet);
-      if (!cam.shotsOnly && (sm || gGround?.mist || ash || plumeCount || sprayCount)) {
+      if (!cam.shotsOnly && (sm || gGround?.mist || ash || plumeCount || sprayCount || signs)) {
         const soft = sm || gGround?.mist;
         if (soft) {
           const s = e.beginRenderPass({ colorAttachments: [{ view: smokeV, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -974,6 +995,7 @@ function sceneDraw(cam, race, cars, lamps, time, showBars) {
         if (ash) { s.setPipeline(pAsh); drawPlain(s, ash === 3 ? gAshH : ash === 2 ? gAsh : ash === 6 ? gAshF : gAshC); }
         if (sprayCount) { s.setPipeline(pSpray); s.setVertexBuffer(0,sprayBuffer); s.draw(4,sprayCount); }
         if (plumeCount) { s.setPipeline(pPlume); s.setVertexBuffer(0,plumeBuffer); s.draw(4,plumeCount); }
+        if (signs) { s.setPipeline(pSign); s.setVertexBuffer(0, signBuffer); s.draw(6, signs); }
         s.end(); } } // translucent, drawn last
   }
   const post = (pipe, bgr, view, load) => { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: load ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); p.setPipeline(pipe); p.setBindGroup(0, bgr); p.draw(3); p.end(); };

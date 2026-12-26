@@ -47,6 +47,8 @@ fn imprint(p: vec3f) -> f32 {
   return m.r * (1.-smoothstep(.42,.85,dz)) * (1.-smoothstep(.2,.495,edge));
 }
 const PI = 3.14159265;
+/* road arrows and their signs: forward, back */
+const AHEAD = vec3f(.004, .25, .035); const BACK = vec3f(1.1, .035, .02);
 /* share of a pixel past an edge, less one half. z: distance, u, v: its change per pixel */
 fn edgeSide(z: f32, u: f32, v: f32) -> f32 {
   let a = max(max(u, v), .00001); let b = max(min(u, v), .0001 * a);
@@ -1799,7 +1801,7 @@ fn stripe(d: f32, halfWidth: f32, pixel: f32) -> f32 {
     let p = w + .76 * px;
     let ink = stripe(y, 1.25, px) * (stripe(d + 1.35, .275, p) + stripe(d, .275, p) + stripe(d - 1.35, .275, p));
     let dark = vec3f(.02, .022, .025) * (1. - .7 * F.sty.w);
-    let glow = vec3f(4., .28, .12);
+    let glow = select(BACK, AHEAD, pad.z > 0.);
     return vec4f(mix(base.rgb, haze(dark, i.wp), plate) + (haze(glow, i.wp) - haze(dark, i.wp)) * min(ink, plate), 1.);
   }
   return base;
@@ -2531,6 +2533,36 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) a: 
   let fill = clamp((min(q.x, mix(-edge.x, edge.x, i.a.x)) - max(p.x, -edge.x)) / pixel.x, 0., 1.) * span.y;
   let alpha = 1. - .31 * (span.x * span.y - fill);
   return vec4f(mix(vec3f(.009, .007, .013), vec3f(1.25, .33, .14), fill / alpha), alpha * i.a.y);
+}`;
+// Signs over the road arrows: three chevrons facing the camera, up for forward, down for back.
+const SIGN_WGSL = FRAME_WGSL + /*wgsl*/`
+@group(1) @binding(0) var dpT: DEPTH_T;
+struct V { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) k: vec2f, @location(2) wp: vec3f };
+@vertex fn vs(@builtin(vertex_index) v: u32, @location(0) c: vec4f) -> V {
+  let q = vec2f(f32((0x1Au >> v) & 1u), f32((0x34u >> v) & 1u)) * 2. - 1.;
+  let to = c.xyz - F.eye.xyz; let l = length(to); let side = normalize(vec3f(to.y, -to.x, 0.));
+  let size = clamp(l / 42., 1., 2.1); let m = q * vec2f(1.25, 1.45);
+  let p = c.xyz + (side * m.x + vec3f(0., 0., m.y + (1. - 1. / size) * 1.1)) * size;
+  var o: V; o.p = F.vp * vec4f(p, 1.); o.q = vec2f(m.x, m.y * sign(c.w)); o.wp = p;
+  o.k = vec2f(c.w, abs(c.w) * (1. - smoothstep(75., 115., l))); return o;
+}
+fn cover(d: f32, px: f32) -> f32 { return saturate(.5 - d / px); }
+@fragment fn fs(i: V) -> @location(0) vec4f {
+  let px = max(length(fwidth(i.q)) * .7, .004);
+  var body = 0.; var rim = 0.; var shade = 0.; var lit = 0.;
+  for (var j = 0; j < 3; j++) {
+    let y = i.q.y - f32(j) * .72 + .92 + .62 * abs(i.q.x) - .4;
+    let d = max(abs(y) * .85 - .17, abs(i.q.x) - .95);
+    let on = .3 + .7 * smoothstep(.15, .42, .5 - abs(fract(F.eye.w * 1.4 - f32(j) * .25) - .5));
+    let b = cover(d, px); body = max(body, b); lit = max(lit, b * on);
+    rim = max(rim, cover(d - .07, px)); shade = max(shade, 1. - smoothstep(0., .22, d - .03));
+  }
+  let ahead = i.k.x > 0.;
+  let paint = select(BACK, AHEAD, ahead) * (lit / max(body, .001));
+  let c = mix(vec3f(.003), haze(paint, i.wp), body);
+  var seen = 0.;
+  for (var k = 0; k < SAMPLES; k++) { seen += step(i.p.z, textureLoad(dpT, vec2i(i.p.xy), k)) / f32(SAMPLES); }
+  return vec4f(c, max(rim * .88, shade * .5) * i.k.y * seen);
 }`;
 const ASH_WGSL = FRAME_WGSL + /*wgsl*/`
 @group(1) @binding(0) var dpT: DEPTH_T;
